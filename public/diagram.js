@@ -1,6 +1,8 @@
 // Workdesk diagrams use page coordinates. The editor, thumbnail and SVG export share the geometry.
 export const PAGE = {width:1200, height:800};
-export const KINDS = ['process', 'decision', 'terminal', 'data', 'database', 'ellipse', 'document', 'subprocess', 'preparation', 'manual', 'delay', 'card'];
+export const ANNOTATIONS = ['text','note','callout'];
+export const labelLimit = kind => ANNOTATIONS.includes(kind)?1024:kind?160:80;
+export const KINDS = [...ANNOTATIONS, 'process', 'decision', 'terminal', 'data', 'database', 'ellipse', 'document', 'subprocess', 'preparation', 'manual', 'delay', 'card'];
 export const THEMES = ['classic','blueprint','monochrome'];
 export const CARD_LOOKS = ['default','outline','accent','soft'];
 export const ARROWS = ['none','triangle','open','diamond','circle'];
@@ -17,6 +19,7 @@ export const clamp = (n, min, max) => Math.max(min, Math.min(n,max));
 export function anchor(shape, side) {
   const {x,y,w,h}=shape;
   const inset=({data:.08,manual:.07}[shape.kind]??0)*w;
+  if(shape.kind==='callout' && side==='bottom')return [x+w*.25,y+h];
   return {left:[x+inset,y+h/2],right:[x+w-inset,y+h/2],top:[x+w/2,y],bottom:[x+w/2,y+h-(shape.kind==='document'?h*.09:0)]}[side];
 }
 export function nearestSide(shape, point) {
@@ -48,6 +51,11 @@ export function route(a, from, b, to) {
 }
 export function shapeOutline(kind,w,h,radius=5) {
   switch(kind) {
+    case 'note': {
+      const fold=Math.min(16,h/4,w/4);
+      return `<path d="M0 0H${w-fold}L${w} ${fold}V${h}H0Z"/><path d="M${w-fold} 0V${fold}H${w}" fill="none"/>`;
+    }
+    case 'callout': return `<path d="M0 0H${w}V${h*.78}H${w*.43}L${w*.25} ${h}V${h*.78}H0Z"/>`;
     case 'card': return `<path d="M16 0H${w}V${h}H0V16Z"/>`;
     case 'document': return `<path d="M0 0H${w}V${h*.91}C${w*.68} ${h*.62} ${w*.32} ${h*1.20} 0 ${h*.91}Z"/>`;
     case 'subprocess': return `<rect width="${w}" height="${h}" rx="${radius}"/><path d="M10 0V${h}M${w-10} 0V${h}" fill="none"/>`;
@@ -61,21 +69,48 @@ export function shapeOutline(kind,w,h,radius=5) {
     default:return '<rect width="'+w+'" height="'+h+'" rx="'+(kind==='terminal'?h/2:radius)+'"/>';
   }
 }
-function wrap(label,maxWidth) {
-  const lines=[];let line='', width=0;
-  for (const c of label) {
-    const advance=c.codePointAt(0)>255?14:8;
-    if (c==='\n') {lines.push(line);line='';width=0;}
-    else if (width+advance>maxWidth && line) {
-      const space=line.lastIndexOf(' ');
-      if(space>0) {
-        lines.push(line.slice(0,space));line=line.slice(space+1);
-        width=[...line].reduce((sum,ch)=>sum+(ch.codePointAt(0)>255?14:8),0);
-      } else {lines.push(line);line='';width=0;}
+const graphemes=typeof Intl.Segmenter==='function'?new Intl.Segmenter(undefined,{granularity:'grapheme'}):null;
+let measureContext;
+function wrap(label,width,style) {
+  if(typeof document!=='undefined')measureContext??=document.createElement('canvas').getContext('2d');
+  if(measureContext)measureContext.font=`${style.italic?'italic':'normal'} ${style.bold?700:400} ${style.size}px system-ui, sans-serif`;
+  const measure=text=>measureContext?measureContext.measureText(text).width:
+    [...text].reduce((sum,c)=>sum+(c.codePointAt(0)>255?1:0.56)*style.size,0);
+  const lines=[];
+  for(const paragraph of label.replace(/\r\n?/g,'\n').split('\n')){
+    if(measure(paragraph)<=width){lines.push(paragraph);continue;}
+    let line='';
+    for(const token of paragraph.match(/\s+|[^\s]+/gu)){
+      if(measure(line+token)<=width){line+=token;continue;}
+      if(line.trim()){lines.push(line.trimEnd());line='';}
+      if(!token.trim())continue;
+      if(measure(token)<=width){line=token;continue;}
+      for(const unit of graphemes?graphemes.segment(token):token){
+        const segment=unit.segment??unit;
+        if(line && measure(line+segment)>width){lines.push(line);line='';}
+        line+=segment;
+      }
     }
-    if (c!=='\n') {line+=c;width+=advance;}
+    if(line || !paragraph.trim())lines.push(line);
   }
-  lines.push(line);return lines;
+  return lines;
+}
+export function labelLayout(s,style) {
+  const annotation=ANNOTATIONS.includes(s.kind);
+  const left=annotation?8:(s.w-s.w*(s.kind==='decision'?.55:.8)+8)/2;
+  const right=s.kind==='note'?18:left;
+  const width=Math.max(12,s.w-left-right), lineHeight=style.size*1.18;
+  const body=s.kind==='callout'?.78:1;
+  const padding=annotation?6:s.h*(s.kind==='decision'?.225:.11);
+  const height=Math.max(0,s.h*body-2*padding);
+  const lines=wrap(s.label,width,style);
+  const count=Math.min(lines.length,Math.max(1,Math.floor(height/lineHeight)));
+  const shown=lines.slice(0,count);
+  if(count<lines.length)shown[count-1]=shown[count-1].trimEnd()+'…';
+  const extra=Math.max(0,height-count*lineHeight);
+  const top=padding+({top:0,middle:extra/2,bottom:extra}[style.valign]);
+  const x={left,center:left+width/2,right:left+width}[style.align];
+  return {shown,x,top,left,width,lineHeight,truncated:count<lines.length,requiredHeight:Math.ceil((2*padding+lines.length*lineHeight)/body)};
 }
 const darkColors={
   violet:['#38304b','#b19bd9','#f1e7ff'], blue:['#26394e','#85aed6','#e2efff'],
@@ -86,8 +121,9 @@ export function styleFor(item,theme='classic',dark=false) {
   const mono=dark?['#272b34','#abb4c3','#edf0f5']:['#ffffff','#586270','#212936'];
   const colors=theme==='monochrome'?mono:palette[theme==='blueprint'?'blue':item.color]||palette.blue;
   const stroke=item.kind?colors[1]:(theme==='blueprint'?palette.blue[1]:dark?'#afb9d3':'#677794');
-  return {fill:colors[0],stroke,ink:item.kind?colors[2]:stroke,width:2,line:'solid',size:item.kind?14:13,
-    bold:false,italic:false,align:'center',radius:5,shadow:false,path:'orthogonal',start:'none',end:'triangle',...item.style};
+  return {fill:colors[0],stroke,ink:item.kind?colors[2]:stroke,width:2,line:'solid',size:item.kind==='text'?18:item.kind?14:13,
+    bold:false,italic:false,underline:false,align:ANNOTATIONS.includes(item.kind)?'left':'center',valign:'middle',
+    background:item.kind!=='text',border:item.kind!=='text',radius:5,shadow:false,path:'orthogonal',start:'none',end:'triangle',...item.style};
 }
 function lineAttributes(style) {
   const dash={solid:'',dashed:'8 5',dotted:'2 4'}[style.line];
@@ -95,15 +131,11 @@ function lineAttributes(style) {
 }
 function renderShape(s,selected,interactive,dark,theme) {
   const style=styleFor(s,theme,dark);
-  const textWidth=s.w*(s.kind==='decision'?.55:.8)-8;
-  const lineHeight=style.size*1.18;
-  const lines=wrap(s.label,Math.max(20,textWidth)*14/style.size);
-  const capacity=Math.max(1,Math.floor(s.h*(s.kind==='decision'?.55:.78)/lineHeight));
-  const shown=lines.slice(0,capacity);
-  if (shown.length<lines.length) shown[shown.length-1]=shown.at(-1).slice(0,-1)+'…';
-  const x={left:(s.w-textWidth)/2,center:s.w/2,right:(s.w+textWidth)/2}[style.align];
-  const label=shown.map((line,i)=>`<tspan x="${x}" y="${s.h/2+(i-(shown.length-1)/2)*lineHeight+style.size*.34}">${xml(line)}</tspan>`).join('');
+  const {shown,x,top,lineHeight}=labelLayout(s,style);
+  const label=shown.map((line,i)=>`<tspan x="${x}" y="${top+(i+.5)*lineHeight+style.size*.34}">${xml(line)}</tspan>`).join('');
   const outline=shapeOutline(s.kind,s.w,s.h,style.radius);
+  const frame=style.background||style.border?`<g fill="${style.background?style.fill:'none'}" ${lineAttributes({...style,stroke:style.border?style.stroke:'none'})}>${outline}</g>`:'';
+  const hit=interactive&&!style.background?`<rect width="${s.w}" height="${s.h}" fill="transparent" pointer-events="all"/>`:'';
   let handles='';
   if (interactive) {
     for (const side of SIDES) {
@@ -113,9 +145,9 @@ function renderShape(s,selected,interactive,dark,theme) {
     if (selected) handles+='<rect class="diagram-grip" data-size="true" x="'+(s.w-5)+'" y="'+(s.h-5)+'" width="10" height="10"/>';
   }
   const attrs=interactive?`data-shape="${xml(s.id)}" class="diagram-shape${selected?' is-selected':''}"`:'';
-  const shadow=style.shadow?`<g transform="translate(3 4)" fill="#19243a" opacity=".16">${outline}</g>`:'';
+  const shadow=style.shadow&&frame?`<g transform="translate(3 4)" fill="#19243a" opacity=".16">${outline}</g>`:'';
   const selection=selected?`<rect x="-4" y="-4" width="${s.w+8}" height="${s.h+8}" rx="4" stroke="#9974e8" stroke-dasharray="3 4" fill="none" pointer-events="none"/>`:'';
-  return `<g ${attrs} transform="translate(${s.x} ${s.y})"><title>${xml(s.label)}</title>${shadow}<g fill="${style.fill}" ${lineAttributes(style)}>${outline}</g><text text-anchor="${{left:'start',center:'middle',right:'end'}[style.align]}" font-size="${style.size}" font-weight="${style.bold?700:400}" font-style="${style.italic?'italic':'normal'}" fill="${style.ink}" pointer-events="none">${label}</text>${selection}${handles}</g>`;
+  return `<g ${attrs} transform="translate(${s.x} ${s.y})"><title>${xml(s.label)}</title>${hit}${shadow}${frame}<text xml:space="preserve" text-anchor="${{left:'start',center:'middle',right:'end'}[style.align]}" font-size="${style.size}" font-weight="${style.bold?700:400}" font-style="${style.italic?'italic':'normal'}" text-decoration="${style.underline?'underline':'none'}" fill="${style.ink}" pointer-events="none">${label}</text>${selection}${handles}</g>`;
 }
 function arrow(kind,tip,previous,style) {
   if(kind==='none')return '';
@@ -136,7 +168,8 @@ function renderEdge(edge,a,b,style,interactive,selected,dark) {
   }
   const hit=interactive?`<path d="${path}" stroke="transparent" stroke-width="16" fill="none" pointer-events="stroke"/>`:'';
   const highlight=selected?`<path d="${path}" fill="none" stroke="#9974e8" opacity=".35" stroke-width="${style.width+5}"/>`:'';
-  const label=edge.label?`<text x="${mid[0]}" y="${mid[1]-6}" text-anchor="middle" font-size="${style.size}" font-style="${style.italic?'italic':'normal'}" font-weight="${style.bold?700:400}" fill="${style.ink}" stroke="${dark?'#1c2029':'white'}" stroke-width="3" paint-order="stroke">${xml(edge.label)}</text>`:'';
+  const lines=edge.label?wrap(edge.label,240,style):[];
+  const label=lines.length?`<text xml:space="preserve" text-anchor="middle" font-size="${style.size}" font-style="${style.italic?'italic':'normal'}" font-weight="${style.bold?700:400}" text-decoration="${style.underline?'underline':'none'}" fill="${style.ink}" stroke="${dark?'#1c2029':'white'}" stroke-width="3" paint-order="stroke">${lines.map((line,i)=>`<tspan x="${mid[0]}" y="${mid[1]-6+(i-lines.length+1)*style.size*1.18}">${xml(line)}</tspan>`).join('')}</text>`:'';
   return `<g ${interactive?'data-connection="'+xml(edge.id)+'"':''}>${highlight}<path d="${path}" fill="none" ${lineAttributes(style)}/>${arrow(style.start,p,points[1],style)}${arrow(style.end,q,points.at(-2),style)}${hit}${label}</g>`;
 }
 export function diagramMarkup(graph,{selected=null,multiple=new Set(),interactive=false,dark=false}={}) {

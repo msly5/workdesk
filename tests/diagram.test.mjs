@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {diagramSchema} from '../diagram-schema.mjs';
-import {diagramSVG,flowTemplate,route,anchor,nearestSide,SIDES} from '../public/diagram.js';
+import {diagramSVG,diagramMarkup,labelLayout,styleFor,flowTemplate,route,anchor,nearestSide,SIDES} from '../public/diagram.js';
 const first={id:'a',kind:'data',color:'blue',x:40,y:80,w:160,h:72,label:'<Input & "review">'};
 const last={...first,id:'b',x:400,y:310,kind:'decision',label:'Ready?'};
 const graph={shapes:[first,last],connections:[{id:'c',source:'a',target:'b',from:'right',to:'left',label:'Yes & go'}]};
@@ -44,4 +44,31 @@ test('styled shapes and connectors survive light and dark SVG export',()=>{
     assert.match(svg,/<circle cx="-4"/);
     assert.doesNotMatch(svg,/data-port|diagram-grip/);
   }
+});
+
+test('plain text exports only lettering and keeps a selectable surface in the editor',()=>{
+  const shape={...first,kind:'text',label:'A & B\n说明',style:{size:24,underline:true,valign:'top'}};
+  const model={shapes:[shape],connections:[]};
+  const svg=diagramSVG(model,'Annotation');
+  assert.match(svg,/A &amp; B<\/tspan>/);
+  assert.match(svg,/text-decoration="underline"/);
+  assert.doesNotMatch(svg,/<rect|<foreignObject|data-port/);
+  assert.match(diagramMarkup(model,{interactive:true}),/<rect[^>]+fill="transparent" pointer-events="all"/);
+  shape.style.border=true;
+  assert.match(diagramSVG(model,'Annotation'),/<g fill="none" stroke="#[a-f0-9]+"/);
+});
+
+test('annotation layout respects line breaks, grapheme clusters, vertical alignment and limits',()=>{
+  const family='👩‍👩‍👧‍👦';
+  const shape={...first,kind:'callout',w:90,h:210,label:'中\n\n'+family+' WWWWWWWWW'};
+  const style={...styleFor(shape),valign:'top'};
+  const layout=labelLayout(shape,style);
+  assert.deepEqual(layout.shown.slice(0,2),['中','']);
+  assert.ok(layout.shown.includes(family));
+  assert.ok(labelLayout(shape,{...style,valign:'bottom'}).top>layout.top);
+  assert.ok(labelLayout({...shape,h:40},style).truncated);
+  const graph={shapes:[{...shape,kind:'note',label:'字'.repeat(400)}],connections:[]};
+  assert.ok(diagramSchema.safeParse(graph).success);
+  graph.shapes[0].kind='process';
+  assert.equal(diagramSchema.safeParse(graph).success,false);
 });

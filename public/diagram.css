@@ -102,3 +102,17 @@ html[data-theme] body .node.card-look-soft { background:color-mix(in srgb,var(--
 .diagram-templates button { width:100%; text-align:left; padding:5px 7px; border-radius:4px; font-size:12px; }
 .diagram-templates button:hover { color:var(--purple); background:var(--purple-pale); }
 @media(max-width:520px) { .diagram-templates { margin:4px 0; padding:4px 0; } .diagram-templates button { width:auto; } }
+.annotation-tools { margin-bottom:16px; }
+.diagram-editor .diagram-inline-label {
+  display:block; box-sizing:border-box; width:100%; height:100%; resize:none;
+  border:1px solid var(--purple); border-radius:3px; background:var(--surface,#fff);
+  color:var(--ink); font-family:system-ui,sans-serif; outline:none; user-select:text;
+}
+@media(max-width:520px) {
+  .diagram-library { display:flex; gap:6px; overflow-x:auto; }
+  .diagram-library .diagram-palette,.diagram-library .diagram-templates { flex:none; margin:0; }
+  .diagram-library .diagram-templates:not([hidden]) { display:flex; align-items:center; border:0; }
+  .diagram-templates button { max-width:85px; }
+}
+
+.diagram-overflow { margin:6px 0; font-size:12px; color:var(--muted); }

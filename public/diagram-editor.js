@@ -1,11 +1,11 @@
-import {PAGE,KINDS,COLORS,anchor,nearestSide,clamp,diagramMarkup,diagramSVG,shapeOutline,styleFor,flowTemplate} from './diagram.js';
+import {PAGE,KINDS,ANNOTATIONS,labelLimit,labelLayout,COLORS,anchor,nearestSide,clamp,diagramMarkup,diagramSVG,shapeOutline,styleFor,flowTemplate} from './diagram.js';
 import {pngDialog} from './diagram-export.js';
 import {formatPanel,themeControl,syncFormat} from './diagram-format.js';
 import {t} from './i18n.js';
 import {escapeHTML as esc} from './markdown.js';
 import {icon} from './icons.js';
 
-const names={process:'流程框',decision:'判断框',terminal:'起止符',data:'数据',database:'数据库',ellipse:'椭圆',document:'文档图形',subprocess:'子流程',preparation:'准备',manual:'手动操作',delay:'延迟',card:'卡片图形'};
+const names={text:'文本框',note:'折角便笺',callout:'气泡标注',process:'流程框',decision:'判断框',terminal:'起止符',data:'数据',database:'数据库',ellipse:'椭圆',document:'文档图形',subprocess:'子流程',preparation:'准备',manual:'手动操作',delay:'延迟',card:'卡片图形'};
 const colorNames={violet:'紫色',blue:'蓝色',green:'绿色',amber:'琥珀色',rose:'玫瑰色'};
 const button=(action,label,glyph)=>'<button type="button" data-action="'+action+'" title="'+esc(t(label))+'" aria-label="'+esc(t(label))+'">'+icon(glyph)+'</button>';
 const key=()=>crypto.randomUUID();
@@ -18,21 +18,24 @@ export function editDiagram({node,onChange,download}) {
   const undo=[],redo=[];
   let copiedStyle=null;
   const multiple=new Set();
-  const palette=KINDS.map(kind=>'<button draggable="true" data-kind="'+kind+'"><svg viewBox="-3 -3 66 42" aria-hidden="true"><g fill="var(--purple-pale)" stroke="currentColor" stroke-width="2">'+shapeOutline(kind,60,36)+'</g></svg><span>'+t(names[kind])+'</span></button>').join('');
+  const palette=kinds=>kinds.map(kind=>{
+    const glyph=kind==='text'?'<path d="M18 9H42M30 9V29M23 29H37" fill="none" stroke-width="3"/>':shapeOutline(kind,60,36);
+    return `<button type="button" draggable="true" data-kind="${kind}"><svg viewBox="-3 -3 66 42" aria-hidden="true"><g fill="var(--purple-pale)" stroke="currentColor" stroke-width="2">${glyph}</g></svg><span>${t(names[kind])}</span></button>`;
+  }).join('');
   dialog.innerHTML='<header class="diagram-bar">'+icon('diagram')+'<input class="diagram-title" maxlength="300" aria-label="'+t('图名')+'">'+
     '<div class="diagram-history">'+button('undo','撤销','undo')+button('redo','重做','redo')+'</div>'+
     '<button type="button" data-action="png">'+icon('download')+' '+t('导出 PNG')+'</button>'+
     '<button type="button" data-action="export">'+icon('download')+' '+t('导出 SVG')+'</button>'+'<button data-action="done" class="primary">'+t('关闭绘图')+'</button></header>'+
-    '<div class="diagram-layout"><aside class="diagram-library"><h2>'+t('图形库')+'</h2><div class="diagram-palette">'+palette+'</div><div class="diagram-templates"><h2>'+t('流程模板')+'</h2>'+
+    '<div class="diagram-layout"><aside class="diagram-library"><h2>'+t('文字与标注')+'</h2><div class="diagram-palette annotation-tools">'+palette(ANNOTATIONS)+'</div><h2>'+t('图形库')+'</h2><div class="diagram-palette">'+palette(KINDS.filter(kind=>!ANNOTATIONS.includes(kind)))+'</div><div class="diagram-templates"><h2>'+t('流程模板')+'</h2>'+
     [['linear','顺序流程'],['branch','条件分支'],['loop','审核循环']].map(([key,text])=>'<button data-template="'+key+'">'+t(text)+'</button>').join('')+'</div></aside>' +
     '<div class="diagram-center"><div class="diagram-scroll"><svg class="diagram-page" viewBox="0 0 1200 800" tabindex="0" aria-label="'+t('绘图画布')+'"><g class="diagram-objects"></g><path class="diagram-guide" fill="none" pointer-events="none"/></svg></div>'+
-    '<footer><span>'+t('点击或拖入图形，拖动边缘圆点连线。')+'</span><label>'+t('缩放')+' <select class="diagram-zoom"><option value="fit">'+t('适应窗口')+'</option><option>75%</option><option>100%</option><option>150%</option><option>200%</option></select></label></footer></div>'+
+    '<footer><span>'+t('双击空白处添加文字，拖动边缘圆点连线。')+'</span><label>'+t('缩放')+' <select class="diagram-zoom"><option value="fit">'+t('适应窗口')+'</option><option>75%</option><option>100%</option><option>150%</option><option>200%</option></select></label></footer></div>'+
     '<aside class="diagram-properties"><h2>'+t('属性')+'</h2>'+themeControl()+
     '<section class="diagram-arrange" hidden><h3>'+t('排列选中图形')+'</h3>'+[
       ['left','左对齐'],['cx','水平居中'],['right','右对齐'],['top','顶对齐'],['cy','垂直居中'],['bottom','底对齐'],
       ['spaceX','水平等间距'],['spaceY','垂直等间距']
     ].map(([value,text])=>'<button data-arrange="'+value+'">'+t(text)+'</button>').join('')+'</section>'+'<p class="diagram-hint">'+t('选择图形或连线以编辑。')+'</p>'+
-    '<div class="diagram-fields" hidden><label>'+t('文字')+'<textarea rows="3" maxlength="160"></textarea></label>'+
+    '<div class="diagram-fields" hidden><label>'+t('文字')+'<textarea rows="3" maxlength="160"></textarea></label><p class="diagram-overflow" role="status" hidden>'+t('文字超出图形，可加宽图形或减小字号。')+'</p>'+
     '<div class="diagram-colors" role="group" aria-label="'+t('填充颜色')+'">'+Object.entries(COLORS).map(([name,colors])=>'<button data-color="'+name+'" aria-label="'+t(colorNames[name])+'" title="'+t(colorNames[name])+'" style="background:'+colors[0]+';border-color:'+colors[1]+'"></button>').join('')+'</div>'+
     formatPanel()+'<button data-action="delete" class="diagram-delete">'+icon('trash')+t('删除所选')+'</button></div></aside></div>';
   document.body.append(dialog);
@@ -41,7 +44,12 @@ export function editDiagram({node,onChange,download}) {
   title.value=node.title;
   const item=()=>graph.shapes.find(s=>s.id===selected)||graph.connections.find(e=>e.id===selected);
   const snapshot=()=>structuredClone(graph);
+  function updateTextFit(){
+    const shape=item();
+    $('.diagram-overflow').hidden=!shape?.kind || !labelLayout(shape,styleFor(shape,graph.theme)).truncated;
+  }
   function draw() {
+    updateTextFit();
     objects.innerHTML=diagramMarkup(graph,{selected,multiple,interactive:true,dark:document.documentElement.dataset.theme==='dark'});
   }
   function refresh() {
@@ -54,7 +62,7 @@ export function editDiagram({node,onChange,download}) {
     $('.diagram-hint').hidden=!!current;$('.diagram-fields').hidden=!current;
     $('.diagram-colors').hidden=!current?.kind;
     syncFormat(dialog,current,graph,copiedStyle);
-    label.value=current?.label||'';label.maxLength=current?.kind?160:80;
+    label.value=current?.label||'';label.maxLength=labelLimit(current?.kind);
     for(const b of dialog.querySelectorAll('[data-color]')){
       const preset=styleFor({kind:current?.kind,color:b.dataset.color},'classic',document.documentElement.dataset.theme==='dark');
       const actual=current?.kind && styleFor(current,graph.theme,document.documentElement.dataset.theme==='dark');
@@ -107,9 +115,71 @@ export function editDiagram({node,onChange,download}) {
     const transform=svg.getScreenCTM();
     return new DOMPoint(e.clientX,e.clientY).matrixTransform(transform.inverse());
   }
+  function fitAnnotation(shape) {
+    if(!ANNOTATIONS.includes(shape.kind))return;
+    const style=styleFor(shape,graph.theme);
+    shape.h=Math.min(PAGE.height,Math.max(shape.h,labelLayout(shape,style).requiredHeight));
+    shape.y=Math.min(shape.y,PAGE.height-shape.h);
+  }
+
+  let inline=null;
+  function editOnCanvas(shape,beforeInsert) {
+    if(inline || !shape?.kind)return;
+    const ns='http://www.w3.org/2000/svg';
+    const overlay=document.createElementNS(ns,'foreignObject');
+    previousTap=null;
+    const before=beforeInsert||snapshot(),original={...shape};
+    let published=false;
+    const box=document.createElement('textarea'),style=styleFor(shape,graph.theme,document.documentElement.dataset.theme==='dark');
+    box.className='diagram-inline-label';
+    box.setAttribute('aria-label',t('在画布上编辑文字'));
+    box.maxLength=labelLimit(shape.kind);
+    box.value=shape.label;box.spellcheck=false;
+    Object.assign(box.style,{textAlign:style.align,fontSize:style.size+'px',fontWeight:style.bold?'700':'400',fontStyle:style.italic?'italic':'normal',textDecoration:style.underline?'underline':'none'});
+    function position(){
+      const draft={...original,label:box.value};fitAnnotation(draft);
+      const {top,left,width,lineHeight}=labelLayout(draft,style);
+      for(const name of ['x','y','width','height'])overlay.setAttribute(name,({x:draft.x,y:draft.y,width:draft.w,height:draft.h})[name]);
+      box.style.lineHeight=lineHeight+'px';
+      box.style.padding=Math.max(0,top-1)+'px '+Math.max(0,draft.w-left-width-1)+'px 0 '+Math.max(0,left-1)+'px';
+      return draft;
+    }
+    function finish(cancel=false){
+      if(!inline)return;
+      inline=null;const value=box.value;
+      box.onblur=null;overlay.remove();
+      if(cancel || (beforeInsert && !value.trim())){
+        graph=before;
+        if(beforeInsert){multiple.clear();selected=null;}
+        if(published)onChange(snapshot(),title.value.trim()||t('未命名绘图'));
+        refresh();
+      }else if(beforeInsert || value!==original.label){
+        shape.label=value;fitAnnotation(shape);commit(before);
+      }else refresh();
+    }
+    inline={finish};overlay.append(box);svg.append(overlay);position();
+    overlay.addEventListener('pointerdown',e=>e.stopPropagation());
+    overlay.addEventListener('dblclick',e=>e.stopPropagation());
+    box.oninput=()=>{
+      const draft=position();
+      Object.assign(shape,{label:draft.label,h:draft.h,y:draft.y});
+      label.value=draft.label;published=true;updateTextFit();
+      onChange(snapshot(),title.value.trim()||t('未命名绘图'));
+    };
+    box.onkeydown=e=>{
+      e.stopPropagation();
+      if(e.isComposing||e.keyCode===229)return;
+      const modifier=e.ctrlKey||e.metaKey;
+      if(e.key==='Escape' || (modifier && (e.key==='Enter'||e.key.toLowerCase()==='s'))){
+        e.preventDefault();finish(e.key==='Escape');svg.focus();
+      }
+    };
+    box.onblur=()=>finish();box.focus();box.select();
+  }
   function insert(kind,pos) {
     if(!KINDS.includes(kind)||graph.shapes.length>=200)return;
-    const before=snapshot(),w=kind==='decision'?156:144,h=kind==='decision'?96:72;
+    const before=snapshot();
+    const [w,h]=({text:[220,48],note:[200,100],callout:[200,104],decision:[156,96]})[kind]||[144,72];
     let x,y;
     if(pos){x=pos.x-w/2;y=pos.y-h/2;}
     else {
@@ -117,8 +187,9 @@ export function editDiagram({node,onChange,download}) {
       while(slot<36 && graph.shapes.some(s=>Math.abs(s.x-(72+(slot%6)*180))<66 && Math.abs(s.y-(80+Math.floor(slot/6)*124))<50))slot++;
       x=72+(slot%6)*180;y=80+(Math.floor(slot/6)%6)*124;
     }
-    const shape={id:key(),kind,x:clamp(Math.round(x),0,PAGE.width-w),y:clamp(Math.round(y),0,PAGE.height-h),w,h,label:t(names[kind]),color:'violet'};
-    graph.shapes.push(shape);multiple.clear();multiple.add(shape.id);selected=shape.id;commit(before);
+    const shape={id:key(),kind,x:clamp(Math.round(x),0,PAGE.width-w),y:clamp(Math.round(y),0,PAGE.height-h),w,h,label:t(names[kind]),color:kind==='note'?'amber':'violet'};
+    graph.shapes.push(shape);multiple.clear();multiple.add(shape.id);selected=shape.id;
+    if(ANNOTATIONS.includes(kind)){refresh();editOnCanvas(shape,before);}else commit(before);
   }
   function remove() {
     if(!item())return;
@@ -139,7 +210,7 @@ export function editDiagram({node,onChange,download}) {
       editingText=true;
     }
     redo.length=0;
-    current.label=label.value;
+    current.label=label.value;fitAnnotation(current);
     onChange(snapshot(),title.value.trim()||t('未命名绘图'));
     draw();
     $('[data-action=undo]').disabled=false;
@@ -160,7 +231,12 @@ export function editDiagram({node,onChange,download}) {
     const before=snapshot();
     const value=control.type==='checkbox'?control.checked:
       ['size','width','radius'].includes(field)?Number(control.value):control.value;
-    for(const target of multiple.size?selectedShapes():[current])target.style={...target.style,[field]:value};
+    for(const target of multiple.size?selectedShapes():[current]){
+      target.style={...target.style,[field]:value};
+      if(field==='fill')target.style.background=true;
+      if(field==='stroke' && target.kind)target.style.border=true;
+      fitAnnotation(target);
+    }
     commit(before);
   });
   function duplicateSelection() {
@@ -189,10 +265,10 @@ export function editDiagram({node,onChange,download}) {
         refresh();return;
       case 'paste-style':
         if(!copiedStyle||copiedStyle.shape!==isShape)return;
-        for(const target of targets){target.style=structuredClone(copiedStyle.style);if(isShape)target.color=copiedStyle.color;}
+        for(const target of targets){target.style=structuredClone(copiedStyle.style);if(isShape)target.color=copiedStyle.color;fitAnnotation(target);}
         break;
       case 'reset-style':
-        for(const target of targets){delete target.style;if(isShape)target.color='violet';}
+        for(const target of targets){delete target.style;if(isShape)target.color=target.kind==='note'?'amber':'violet';}
         break;
       case 'duplicate':{
         if(isShape){if(!duplicateSelection())return;break;}
@@ -251,18 +327,29 @@ export function editDiagram({node,onChange,download}) {
   };
   svg.ondragover=e=>{if(e.dataTransfer.types.includes('application/x-workdesk-shape'))e.preventDefault();};
   svg.ondrop=e=>{e.preventDefault();insert(e.dataTransfer.getData('application/x-workdesk-shape'),point(e));};
+  // SVG objects are redrawn on selection, so native dblclick targets are not stable.
+  let previousTap=null;
+  function tap(id,e){
+    const now=performance.now(),last=previousTap;
+    previousTap={id,time:now,x:e.clientX,y:e.clientY};
+    if(!last || last.id!==id || now-last.time>500 || Math.hypot(e.clientX-last.x,e.clientY-last.y)>5)return;
+    previousTap=null;
+    const current=item();
+    if(current?.kind)editOnCanvas(current);
+    else if(current){label.focus();label.select();}
+    else insert('text',point(e));
+  }
   svg.onpointerdown=e=>{
     if (e.button!==0||gesture)return;
+    inline?.finish();
     const el=e.target.closest('[data-shape]'), port=e.target.closest('[data-port]')?.dataset.port;
     const resizing=e.target.hasAttribute('data-size');
     svg.focus();
     if(!el){
       const edge=e.target.closest('[data-connection]');
       select(edge?.dataset.connection||null);
-      if(!edge) {
-        const origin=point(e);gesture={box:true,id:e.pointerId,origin};
-        svg.setPointerCapture(e.pointerId);
-      }
+      gesture={box:!edge,edgeId:edge?.dataset.connection,id:e.pointerId,origin:point(e),clientX:e.clientX,clientY:e.clientY};
+      svg.setPointerCapture(e.pointerId);
       return;
     }
     e.preventDefault();
@@ -270,19 +357,21 @@ export function editDiagram({node,onChange,download}) {
     if(!multiple.has(el.dataset.shape)||port||resizing) select(el.dataset.shape);
     else {selected=el.dataset.shape;refresh();}
     const shape=item();
-    gesture={id:e.pointerId,origin:point(e),shape,port,resizing,before:snapshot(),original:{...shape}};
+    gesture={id:e.pointerId,origin:point(e),clientX:e.clientX,clientY:e.clientY,shape,port,resizing,before:snapshot(),original:{...shape}};
     svg.setPointerCapture(e.pointerId);
   };
   function move(e) {
     if(!gesture||gesture.id!==e.pointerId)return;
     const {origin,shape,port,resizing,original}=gesture,p=point(e);
+    if(gesture.edgeId)return;
     if(gesture.box) {
       $('.diagram-guide').setAttribute('d',`M${origin.x} ${origin.y}H${p.x}V${p.y}H${origin.x}Z`);return;
     }
     if(port){
       const [x,y]=anchor(shape,port);$('.diagram-guide').setAttribute('d','M'+x+' '+y+'L'+p.x+' '+p.y);return;
     }
-    const dx=Math.round(p.x-origin.x),dy=Math.round(p.y-origin.y);
+    const jitter=Math.hypot(e.clientX-gesture.clientX,e.clientY-gesture.clientY)<4;
+    const dx=jitter&&!resizing?0:Math.round(p.x-origin.x),dy=jitter&&!resizing?0:Math.round(p.y-origin.y);
     if(resizing){
       shape.w=clamp(original.w+dx,64,PAGE.width-shape.x);shape.h=clamp(original.h+dy,40,PAGE.height-shape.y);
     }else{
@@ -299,10 +388,15 @@ export function editDiagram({node,onChange,download}) {
   function end(e,cancel=false) {
     if(!gesture||gesture.id!==e.pointerId)return;
     if(!cancel)move(e);
-    const {shape,port,before,original,box,origin}=gesture;gesture=null;
+    const {shape,port,before,original,box,origin,clientX,clientY,edgeId,resizing}=gesture;
+    const clicked=!cancel&&!port&&!resizing&&Math.hypot(e.clientX-clientX,e.clientY-clientY)<4;
+    if(!clicked)previousTap=null;
+    gesture=null;
     $('.diagram-guide').removeAttribute('d');
     if(svg.hasPointerCapture(e.pointerId))svg.releasePointerCapture(e.pointerId);
+    if(edgeId){if(clicked)tap(edgeId,e);return;}
     if(box) {
+      if(clicked){tap(null,e);return;}
       if(!cancel){
         const p=point(e),left=Math.min(p.x,origin.x),top=Math.min(p.y,origin.y);
         const right=Math.max(p.x,origin.x),bottom=Math.max(p.y,origin.y);
@@ -312,6 +406,7 @@ export function editDiagram({node,onChange,download}) {
       refresh();return;
     }
     if(cancel){graph=before;refresh();return;}
+    if(clicked){tap(shape.id,e);return;}
     if(port) {
       const hit=document.elementFromPoint(e.clientX,e.clientY),el=hit?.closest('[data-shape]');
       const target=graph.shapes.find(s=>s.id===el?.dataset.shape);
@@ -322,23 +417,26 @@ export function editDiagram({node,onChange,download}) {
           graph.connections.push(edge);multiple.clear();selected=edge.id;commit(before);
         }
       }
-    } else if(['x','y','w','h'].some(field=>shape[field]!==original[field]))commit(before);
+    } else if(['x','y','w','h'].some(field=>shape[field]!==original[field])){
+      if(shape.w!==original.w || shape.h!==original.h)fitAnnotation(shape);
+      commit(before);
+    }
   }
   svg.onpointermove=move;svg.onpointerup=e=>end(e);svg.onpointercancel=e=>end(e,true);svg.onlostpointercapture=e=>end(e,true);
-  svg.ondblclick=e=>{if(e.target.closest('[data-shape],[data-connection]')&&item()){label.focus();label.select();}};
   dialog.onkeydown=e=>{
     e.stopPropagation();
     if(e.isComposing||e.keyCode===229)return;
     if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){e.preventDefault();document.activeElement.blur();return;}
     if(e.key==='Escape'&&gesture){e.preventDefault();end({pointerId:gesture.id},true);return;}
     if(e.target.closest('textarea,input,select')||gesture)return;
+    if(!e.ctrlKey&&!e.metaKey&&!e.altKey&&e.key.toLowerCase()==='t'){e.preventDefault();insert('text');return;}
     if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='d'&&item()){e.preventDefault();objectAction('duplicate');return;}
     if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='a'){
       e.preventDefault();for(const shape of graph.shapes)multiple.add(shape.id);selected=[...multiple].at(-1)||null;refresh();return;
     }
     if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='z'){e.preventDefault();travel(!e.shiftKey);}
     if((e.key==='Delete'||e.key==='Backspace')&&item()){e.preventDefault();remove();}
-    if(e.key==='Enter'&&e.target===svg&&item()){e.preventDefault();label.focus();label.select();}
+    if(e.key==='Enter'&&e.target===svg&&item()){e.preventDefault();if(item().kind)editOnCanvas(item());else{label.focus();label.select();}}
   };
   dialog.addEventListener('cancel',()=>document.activeElement?.blur());
   const themeObserver=new MutationObserver(()=>{draw();syncFormat(dialog,item(),graph,copiedStyle);});

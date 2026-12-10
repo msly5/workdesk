@@ -22,8 +22,10 @@ Screenshots show English mode with fictional sample content.
 
 ## Diagrams
 
-Choose **Diagram** in the task toolbar. Start with a sequential flow, a decision branch or a review loop, or build your own from 12 shapes. Drag from a round handle to another shape to connect them. The diagram saves to the task card as you edit.
+Choose **Diagram** in the task toolbar. Start with a sequential flow, a decision branch or a review loop, or build your own from 12 flowchart shapes and three annotation tools. Drag from a round handle to another shape to connect them. The diagram saves to the task card as you edit.
 
+- Double-click the page or press **T** to insert a transparent text box. The library also has folded notes and speech-bubble callouts. Double-click a shape to edit its text in place. Enter starts a new line, ⌘/Ctrl+Enter finishes, and Esc cancels the edit.
+- Text boxes wrap and grow taller as you type. Use **Properties** to add a fill or border, change the font size, underline text, or align it horizontally and vertically.
 - In **Properties**, choose a theme or set an individual shape’s fill, border and text. Connectors support straight, orthogonal and curved paths, with separate start and end markers.
 - Drag a selection box or Shift-click shapes to move, align or distribute them together. Use ⌘D on Mac or Ctrl+D on Windows to duplicate the selection and its internal connectors.
 - To style the task card itself, open its **⋯** menu and choose **Card appearance**. Apply an outline, a colored edge or a tinted background to any card type.
@@ -32,7 +34,7 @@ Choose **Diagram** in the task toolbar. Start with a sequential flow, a decision
 
 Use **Export PNG** to crop to the drawing or include the full page. Choose 1×, 2× or 3× resolution and an optional transparent background. The dialog shows the output size in pixels. **Export SVG** downloads an editable vector image.
 
-The MCP tools `create_card` and `update_card` accept a `diagram` with `shapes`, `connections` and an optional `theme`. Shapes and connectors accept individual `style` settings. Use `card_style` for the outer card. Read the current card before replacing its drawing.
+The MCP tools `create_card` and `update_card` accept a `diagram` with `shapes`, `connections` and an optional `theme`. Annotations are shapes with `kind` set to `text`, `note` or `callout`. Shapes and connectors accept individual `style` settings. Use `card_style` for the outer card. Read the current card before replacing its drawing.
 
 ## Features
 

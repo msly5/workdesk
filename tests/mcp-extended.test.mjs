@@ -182,6 +182,9 @@ test('diagram cards round-trip through MCP, reject invalid endpoints and preserv
   assert.deepEqual((await call('get_card',{task_id,card_id:card.id})).card.diagram,diagram);
   const changed=structuredClone(diagram);changed.shapes[0].label='Updated';
   changed.theme='blueprint';
+  changed.shapes.push({...shape,id:'title',kind:'text',w:390,h:160,label:'分支说明 / Review notes\n'.repeat(12),
+    style:{size:36,underline:true,valign:'top',background:false,border:false}});
+  changed.shapes.push({...shape,id:'remark',kind:'callout',label:'Check this branch'});
   changed.shapes[0].style={fill:'#abcdef',shadow:true,radius:15};
   changed.connections[0].style={path:'curved',start:'circle',end:'diamond'};
   const cardStyle={look:'accent',accent:'#346995'};
