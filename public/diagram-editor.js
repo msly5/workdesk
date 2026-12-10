@@ -1,4 +1,5 @@
 import {PAGE,KINDS,ANNOTATIONS,labelLimit,labelLayout,COLORS,anchor,nearestSide,clamp,diagramMarkup,diagramSVG,shapeOutline,styleFor,flowTemplate} from './diagram.js';
+import {DiagramViewport} from './diagram-viewport.js';
 import {pngDialog} from './diagram-export.js';
 import {formatPanel,themeControl,syncFormat} from './diagram-format.js';
 import {t} from './i18n.js';
@@ -28,8 +29,8 @@ export function editDiagram({node,onChange,download}) {
     '<button type="button" data-action="export">'+icon('download')+' '+t('导出 SVG')+'</button>'+'<button data-action="done" class="primary">'+t('关闭绘图')+'</button></header>'+
     '<div class="diagram-layout"><aside class="diagram-library"><h2>'+t('文字与标注')+'</h2><div class="diagram-palette annotation-tools">'+palette(ANNOTATIONS)+'</div><h2>'+t('图形库')+'</h2><div class="diagram-palette">'+palette(KINDS.filter(kind=>!ANNOTATIONS.includes(kind)))+'</div><div class="diagram-templates"><h2>'+t('流程模板')+'</h2>'+
     [['linear','顺序流程'],['branch','条件分支'],['loop','审核循环']].map(([key,text])=>'<button data-template="'+key+'">'+t(text)+'</button>').join('')+'</div></aside>' +
-    '<div class="diagram-center"><div class="diagram-scroll"><svg class="diagram-page" viewBox="0 0 1200 800" tabindex="0" aria-label="'+t('绘图画布')+'"><g class="diagram-objects"></g><path class="diagram-guide" fill="none" pointer-events="none"/></svg></div>'+
-    '<footer><span>'+t('双击空白处添加文字，拖动边缘圆点连线。')+'</span><label>'+t('缩放')+' <select class="diagram-zoom"><option value="fit">'+t('适应窗口')+'</option><option>75%</option><option>100%</option><option>150%</option><option>200%</option></select></label></footer></div>'+
+    '<div class="diagram-center"><div class="diagram-scroll"><svg class="diagram-page" viewBox="0 0 1200 800" tabindex="0" aria-label="'+t('绘图画布')+'"><defs><pattern id="diagram-dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="8" cy="8" r="1"/></pattern></defs><g class="diagram-paper" pointer-events="none"><rect width="1200" height="800"/><rect width="1200" height="800" fill="url(#diagram-dots)"/></g><g class="diagram-objects"></g><path class="diagram-guide" fill="none" pointer-events="none"/></svg></div>'+
+    '<footer><span>'+t('拖动空白处平移，Shift 拖动框选。')+'</span><div class="diagram-navigation">'+button('marquee','框选图形','marquee')+button('fit','适应窗口','fit')+'<label>'+t('缩放')+' <select class="diagram-zoom"><option value="fit">'+t('适应窗口')+'</option><option>75%</option><option>100%</option><option>150%</option><option>200%</option></select></label></div></footer></div>'+
     '<aside class="diagram-properties"><h2>'+t('属性')+'</h2>'+themeControl()+
     '<section class="diagram-arrange" hidden><h3>'+t('排列选中图形')+'</h3>'+[
       ['left','左对齐'],['cx','水平居中'],['right','右对齐'],['top','顶对齐'],['cy','垂直居中'],['bottom','底对齐'],
@@ -176,6 +177,15 @@ export function editDiagram({node,onChange,download}) {
     };
     box.onblur=()=>finish();box.focus();box.select();
   }
+  function onPage(p){
+    return p.x>=0 && p.x<=PAGE.width && p.y>=0 && p.y<=PAGE.height;
+  }
+  function reveal(shape){
+    const [x,y,w,h]=view.viewBox;
+    if(shape.x+shape.w<x || shape.x>x+w || shape.y+shape.h<y || shape.y>y+h){
+      view.x=shape.x+shape.w/2;view.y=shape.y+shape.h/2;drawView();
+    }
+  }
   function insert(kind,pos) {
     if(!KINDS.includes(kind)||graph.shapes.length>=200)return;
     const before=snapshot();
@@ -189,6 +199,7 @@ export function editDiagram({node,onChange,download}) {
     }
     const shape={id:key(),kind,x:clamp(Math.round(x),0,PAGE.width-w),y:clamp(Math.round(y),0,PAGE.height-h),w,h,label:t(names[kind]),color:kind==='note'?'amber':'violet'};
     graph.shapes.push(shape);multiple.clear();multiple.add(shape.id);selected=shape.id;
+    reveal(shape);
     if(ANNOTATIONS.includes(kind)){refresh();editOnCanvas(shape,before);}else commit(before);
   }
   function remove() {
@@ -216,11 +227,55 @@ export function editDiagram({node,onChange,download}) {
     $('[data-action=undo]').disabled=false;
     $('[data-action=redo]').disabled=true;
   };
-  $('.diagram-zoom').onchange=e=>{
-    const zoom=parseInt(e.target.value,10)/100;
-    svg.style.width=zoom?PAGE.width*zoom+'px':'100%';
-    svg.style.height=zoom?PAGE.height*zoom+'px':'100%';
+  const view=new DiagramViewport(),zoomSelect=$('.diagram-zoom'),marquee=$('[data-action=marquee]');
+  let spaceHeld=false,boxMode=false;
+  marquee.setAttribute('aria-pressed','false');
+  function drawView() {
+    svg.setAttribute('viewBox',view.viewBox.join(' '));
+  }
+  function resizeView() {
+    const {width,height}=svg.getBoundingClientRect();
+    if(!width||!height)return;
+    view.width=width;view.height=height;drawView();
+  }
+  function syncZoom() {
+    const custom=zoomSelect.querySelector('[data-custom]');
+    if(custom)custom.remove();
+    if(view.fixedScale===null){zoomSelect.value='fit';return;}
+    const value=Math.round(view.scale*100)+'%';
+    if(![...zoomSelect.options].some(o=>o.value===value)){
+      const option=new Option(value,value);option.dataset.custom='';zoomSelect.add(option);
+    }
+    zoomSelect.value=value;
+  }
+  function fitView() {view.fit();drawView();syncZoom();}
+  zoomSelect.onchange=()=>{
+    if(zoomSelect.value==='fit')fitView();
+    else {view.zoomAt(parseInt(zoomSelect.value,10)/100);drawView();syncZoom();}
+    svg.focus({preventScroll:true});
   };
+  svg.addEventListener('wheel',e=>{
+    if(e.target.closest('textarea'))return;
+    e.preventDefault();if(gesture)return;
+    const unit=e.deltaMode===1?16:e.deltaMode===2?view.height:1;
+    let dx=e.deltaX*unit,dy=e.deltaY*unit;
+    if(e.ctrlKey||e.metaKey){
+      const rect=svg.getBoundingClientRect();
+      view.zoomAt(view.scale*Math.exp(-dy*.003),e.clientX-rect.left-view.width/2,e.clientY-rect.top-view.height/2);
+      syncZoom();
+    }else{
+      if(e.shiftKey && !dx){dx=dy;dy=0;}
+      view.panFrom(view.x,view.y,-dx,-dy);
+    }
+    previousTap=null;drawView();
+  },{passive:false});
+  function setSpace(held){
+    spaceHeld=held;svg.classList.toggle('space-pan',held);
+  }
+  function windowBlur(){
+    setSpace(false);
+    if(gesture)end({pointerId:gesture.id},true);
+  }
   dialog.addEventListener('change',event=>{
     const control=event.target;
     if(control.hasAttribute('data-theme-choice')){
@@ -308,6 +363,10 @@ export function editDiagram({node,onChange,download}) {
       commit(before);return;
     }
     switch(b.dataset.action) {
+      case 'fit':fitView();svg.focus();return;
+      case 'marquee':
+        boxMode=!boxMode;marquee.setAttribute('aria-pressed',String(boxMode));
+        svg.classList.toggle('box-select',boxMode);svg.focus();return;
       case 'undo':return travel(true);
       case 'redo':return travel(false);
       case 'delete':return remove();
@@ -326,7 +385,10 @@ export function editDiagram({node,onChange,download}) {
     if(kind){e.dataTransfer.setData('application/x-workdesk-shape',kind);e.dataTransfer.effectAllowed='copy';}
   };
   svg.ondragover=e=>{if(e.dataTransfer.types.includes('application/x-workdesk-shape'))e.preventDefault();};
-  svg.ondrop=e=>{e.preventDefault();insert(e.dataTransfer.getData('application/x-workdesk-shape'),point(e));};
+  svg.ondrop=e=>{
+    e.preventDefault();const pos=point(e);
+    if(onPage(pos))insert(e.dataTransfer.getData('application/x-workdesk-shape'),pos);
+  };
   // SVG objects are redrawn on selection, so native dblclick targets are not stable.
   let previousTap=null;
   function tap(id,e){
@@ -337,17 +399,24 @@ export function editDiagram({node,onChange,download}) {
     const current=item();
     if(current?.kind)editOnCanvas(current);
     else if(current){label.focus();label.select();}
-    else insert('text',point(e));
+    else if(onPage(point(e)))insert('text',point(e));
   }
   svg.onpointerdown=e=>{
-    if (e.button!==0||gesture)return;
+    if(gesture || (e.button!==0 && e.button!==1))return;
     inline?.finish();
     const el=e.target.closest('[data-shape]'), port=e.target.closest('[data-port]')?.dataset.port;
     const resizing=e.target.hasAttribute('data-size');
-    svg.focus();
+    const edge=e.target.closest('[data-connection]');
+    svg.focus({preventScroll:true});
+    const blank=!el&&!edge,forcePan=e.button===1||spaceHeld;
+    if(forcePan || (blank && !boxMode && !e.shiftKey)){
+      e.preventDefault();
+      gesture={pan:true,id:e.pointerId,startX:view.x,startY:view.y,clientX:e.clientX,clientY:e.clientY,
+        blankTap:blank && !forcePan,moved:false};
+      svg.classList.add('panning');svg.setPointerCapture(e.pointerId);return;
+    }
     if(!el){
-      const edge=e.target.closest('[data-connection]');
-      select(edge?.dataset.connection||null);
+      if(edge || !e.shiftKey)select(edge?.dataset.connection||null);
       gesture={box:!edge,edgeId:edge?.dataset.connection,id:e.pointerId,origin:point(e),clientX:e.clientX,clientY:e.clientY};
       svg.setPointerCapture(e.pointerId);
       return;
@@ -362,6 +431,11 @@ export function editDiagram({node,onChange,download}) {
   };
   function move(e) {
     if(!gesture||gesture.id!==e.pointerId)return;
+    if(gesture.pan){
+      const dx=e.clientX-gesture.clientX,dy=e.clientY-gesture.clientY;
+      if(!gesture.moved && Math.hypot(dx,dy)<4)return;
+      gesture.moved=true;view.panFrom(gesture.startX,gesture.startY,dx,dy);drawView();return;
+    }
     const {origin,shape,port,resizing,original}=gesture,p=point(e);
     if(gesture.edgeId)return;
     if(gesture.box) {
@@ -388,6 +462,14 @@ export function editDiagram({node,onChange,download}) {
   function end(e,cancel=false) {
     if(!gesture||gesture.id!==e.pointerId)return;
     if(!cancel)move(e);
+    if(gesture.pan){
+      const {moved,blankTap,startX,startY}=gesture;gesture=null;
+      svg.classList.remove('panning');
+      if(svg.hasPointerCapture(e.pointerId))svg.releasePointerCapture(e.pointerId);
+      if(cancel){view.x=startX;view.y=startY;drawView();}
+      if(!cancel && !moved && blankTap){select(null);tap(null,e);}else previousTap=null;
+      return;
+    }
     const {shape,port,before,original,box,origin,clientX,clientY,edgeId,resizing}=gesture;
     const clicked=!cancel&&!port&&!resizing&&Math.hypot(e.clientX-clientX,e.clientY-clientY)<4;
     if(!clicked)previousTap=null;
@@ -396,7 +478,7 @@ export function editDiagram({node,onChange,download}) {
     if(svg.hasPointerCapture(e.pointerId))svg.releasePointerCapture(e.pointerId);
     if(edgeId){if(clicked)tap(edgeId,e);return;}
     if(box) {
-      if(clicked){tap(null,e);return;}
+      if(clicked){previousTap=null;return;}
       if(!cancel){
         const p=point(e),left=Math.min(p.x,origin.x),top=Math.min(p.y,origin.y);
         const right=Math.max(p.x,origin.x),bottom=Math.max(p.y,origin.y);
@@ -429,6 +511,7 @@ export function editDiagram({node,onChange,download}) {
     if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='s'){e.preventDefault();document.activeElement.blur();return;}
     if(e.key==='Escape'&&gesture){e.preventDefault();end({pointerId:gesture.id},true);return;}
     if(e.target.closest('textarea,input,select')||gesture)return;
+    if(e.code==='Space' && e.target===svg && !e.ctrlKey && !e.altKey && !e.metaKey){e.preventDefault();setSpace(true);return;}
     if(!e.ctrlKey&&!e.metaKey&&!e.altKey&&e.key.toLowerCase()==='t'){e.preventDefault();insert('text');return;}
     if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='d'&&item()){e.preventDefault();objectAction('duplicate');return;}
     if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='a'){
@@ -438,9 +521,17 @@ export function editDiagram({node,onChange,download}) {
     if((e.key==='Delete'||e.key==='Backspace')&&item()){e.preventDefault();remove();}
     if(e.key==='Enter'&&e.target===svg&&item()){e.preventDefault();if(item().kind)editOnCanvas(item());else{label.focus();label.select();}}
   };
+  const releaseSpace=e=>{if(e.code==='Space')setSpace(false);};
+  window.addEventListener('keyup',releaseSpace);
+  window.addEventListener('blur',windowBlur);
+  svg.addEventListener('auxclick',e=>{if(e.button===1)e.preventDefault();});
   dialog.addEventListener('cancel',()=>document.activeElement?.blur());
   const themeObserver=new MutationObserver(()=>{draw();syncFormat(dialog,item(),graph,copiedStyle);});
   themeObserver.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
-  dialog.addEventListener('close',()=>{themeObserver.disconnect();dialog.remove();},{once:true});
-  dialog.showModal();refresh();svg.focus();
+  const observer=new ResizeObserver(resizeView);
+  dialog.addEventListener('close',()=>{
+    themeObserver.disconnect();observer.disconnect();
+    window.removeEventListener('keyup',releaseSpace);window.removeEventListener('blur',windowBlur);dialog.remove();
+  },{once:true});
+  dialog.showModal();resizeView();observer.observe(svg);refresh();svg.focus();
 }

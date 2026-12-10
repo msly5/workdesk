@@ -1,4 +1,5 @@
 const paths = {
+  marquee: '<rect x="3" y="4" width="18" height="16" rx="2" stroke-dasharray="3 3"/>',
   diagram: '<rect x="2" y="8" width="7" height="6" rx="1"/><path d="M9 11h3V5h3m-3 6v8h3"/><rect x="15" y="2" width="7" height="6" rx="1"/><rect x="15" y="16" width="7" height="6" rx="1"/>',
   redo: '<path d="m15 4 5 5-5 5m5-5h-9a7 7 0 0 0-7 7"/>',
   settings: '<path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3" fill="var(--panel,#fff)"/><circle cx="15" cy="17" r="3" fill="var(--panel,#fff)"/>',

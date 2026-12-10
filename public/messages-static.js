@@ -1,5 +1,6 @@
 export const staticMessages = {
-  "双击空白处添加文字，拖动边缘圆点连线。": "Double-click the page to add text. Drag an edge handle to connect shapes.",
+  "拖动空白处平移，Shift 拖动框选。": "Drag the background to pan. Shift-drag to select.",
+  "框选图形": "Box select",
   "文字超出图形，可加宽图形或减小字号。": "Some text does not fit. Widen the shape or reduce the font size.",
   "文字与标注": "Text and annotations",
   "文本框": "Text box",

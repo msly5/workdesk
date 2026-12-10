@@ -27,7 +27,8 @@ Choose **Diagram** in the task toolbar. Start with a sequential flow, a decision
 - Double-click the page or press **T** to insert a transparent text box. The library also has folded notes and speech-bubble callouts. Double-click a shape to edit its text in place. Enter starts a new line, ⌘/Ctrl+Enter finishes, and Esc cancels the edit.
 - Text boxes wrap and grow taller as you type. Use **Properties** to add a fill or border, change the font size, underline text, or align it horizontally and vertically.
 - In **Properties**, choose a theme or set an individual shape’s fill, border and text. Connectors support straight, orthogonal and curved paths, with separate start and end markers.
-- Drag a selection box or Shift-click shapes to move, align or distribute them together. Use ⌘D on Mac or Ctrl+D on Windows to duplicate the selection and its internal connectors.
+- Drag the background to pan. Hold Space and drag, or drag with the middle mouse button, to pan from a shape. Two-finger scrolling pans the view. Use ⌘/Ctrl + scroll to zoom around the pointer. **Fit to window** recenters the page.
+- Shift-drag the background, turn on **Box select**, or Shift-click individual shapes to select them for moving, alignment or distribution. Use ⌘D on Mac or Ctrl+D on Windows to duplicate the selection and its internal connectors.
 - To style the task card itself, open its **⋯** menu and choose **Card appearance**. Apply an outline, a colored edge or a tinted background to any card type.
 
 ![Workdesk diagram editor showing a release review with a decision and a feedback loop](docs/screenshots/diagram-editor.jpg)
