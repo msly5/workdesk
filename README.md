@@ -26,7 +26,7 @@ Choose **Diagram** in the task toolbar. Click a shape in the library or drag it 
 
 ![Workdesk diagram editor showing a release review with a decision and a feedback loop](docs/screenshots/diagram-editor.jpg)
 
-Use the export menu for SVG or an editable `.drawio` file. The MCP tools `create_card` and `update_card` accept a `diagram` object containing `shapes` and `connections`. Read the current card before replacing its drawing.
+Select **Export SVG** to download the drawing as a vector image. The MCP tools `create_card` and `update_card` accept a `diagram` object containing `shapes` and `connections`. Read the current card before replacing its drawing.
 
 ## Features
 

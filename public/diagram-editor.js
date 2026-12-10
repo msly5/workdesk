@@ -1,4 +1,4 @@
-import {PAGE,KINDS,COLORS,anchor,nearestSide,clamp,diagramMarkup,diagramSVG,drawioXML,shapeOutline} from './diagram.js';
+import {PAGE,KINDS,COLORS,anchor,nearestSide,clamp,diagramMarkup,diagramSVG,shapeOutline} from './diagram.js';
 import {t} from './i18n.js';
 import {escapeHTML as esc} from './markdown.js';
 import {icon} from './icons.js';
@@ -17,8 +17,7 @@ export function editDiagram({node,onChange,download}) {
   const palette=KINDS.map(kind=>'<button draggable="true" data-kind="'+kind+'"><svg viewBox="-3 -3 66 42" aria-hidden="true"><g fill="var(--purple-pale)" stroke="currentColor" stroke-width="2">'+shapeOutline(kind,60,36)+'</g></svg><span>'+t(names[kind])+'</span></button>').join('');
   dialog.innerHTML='<header class="diagram-bar">'+icon('diagram')+'<input class="diagram-title" maxlength="300" aria-label="'+t('图名')+'">'+
     '<div class="diagram-history">'+button('undo','撤销','undo')+button('redo','重做','redo')+'</div>'+
-    '<select class="diagram-export" aria-label="'+t('导出格式')+'"><option value="svg">SVG</option><option value="drawio">draw.io</option></select>'+
-    button('export','导出绘图','download')+'<button data-action="done" class="primary">'+t('关闭绘图')+'</button></header>'+
+    '<button type="button" data-action="export">'+icon('download')+' '+t('导出 SVG')+'</button>'+'<button data-action="done" class="primary">'+t('关闭绘图')+'</button></header>'+
     '<div class="diagram-layout"><aside class="diagram-library"><h2>'+t('图形库')+'</h2><div class="diagram-palette">'+palette+'</div></aside>'+
     '<div class="diagram-center"><div class="diagram-scroll"><svg class="diagram-page" viewBox="0 0 1200 800" tabindex="0" aria-label="'+t('绘图画布')+'"><g class="diagram-objects"></g><path class="diagram-guide" fill="none" pointer-events="none"/></svg></div>'+
     '<footer><span>'+t('点击或拖入图形，拖动边缘圆点连线。')+'</span><label>'+t('缩放')+' <select class="diagram-zoom"><option value="fit">'+t('适应窗口')+'</option><option>75%</option><option>100%</option><option>150%</option><option>200%</option></select></label></footer></div>'+
@@ -112,9 +111,9 @@ export function editDiagram({node,onChange,download}) {
       case 'delete':return remove();
       case 'done':dialog.close();break;
       case 'export':{
-        const format=$('.diagram-export').value, name=title.value.trim()||t('未命名绘图');
-        const isSVG=format==='svg';
-        download(name+'.'+format,isSVG?diagramSVG(graph,name):drawioXML(graph,name),isSVG?'image/svg+xml':'application/xml');break;
+        const name=title.value.trim()||t('未命名绘图');
+        download(name+'.svg',diagramSVG(graph,name),'image/svg+xml');
+        break;
       }
     }
   };

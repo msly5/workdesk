@@ -1,4 +1,4 @@
-// Workdesk diagrams use page coordinates. The editor, thumbnail and exporters share the geometry.
+// Workdesk diagrams use page coordinates. The editor, thumbnail and SVG export share the geometry.
 export const PAGE = {width:1200, height:800};
 export const KINDS = ['process', 'decision', 'terminal', 'data', 'database', 'ellipse'];
 export const SIDES = ['left', 'right', 'top', 'bottom'];
@@ -111,18 +111,4 @@ function bounds(graph) {
 export function diagramSVG(graph,title,preview=false,dark=false) {
   const box=preview?bounds(graph):[0,0,PAGE.width,PAGE.height];
   return '<svg xmlns="http://www.w3.org/2000/svg" role="img" viewBox="'+box.join(' ')+'" width="'+box[2]+'" height="'+box[3]+'"><title>'+xml(title)+'</title>'+diagramMarkup(graph,{dark})+'</svg>';
-}
-const attribute=value=>xml(value).replace(/\n/g,'&#10;').replace(/\r/g,'&#13;');
-const drawStyles={process:'rounded=1;arcSize=6',decision:'rhombus',terminal:'rounded=1;arcSize=50',data:'shape=parallelogram;perimeter=parallelogramPerimeter',database:'shape=cylinder3;size=10',ellipse:'ellipse'};
-export function drawioXML(graph,title) {
-  const shapes=graph.shapes.map(s=>{
-    const colors=COLORS[s.color];
-    return '<mxCell id="s-'+xml(s.id)+'" value="'+attribute(s.label)+'" style="'+drawStyles[s.kind]+';whiteSpace=wrap;html=0;fillColor='+colors[0]+';strokeColor='+colors[1]+';fontColor='+colors[2]+';" vertex="1" parent="1"><mxGeometry x="'+s.x+'" y="'+s.y+'" width="'+s.w+'" height="'+s.h+'" as="geometry"/></mxCell>';
-  }).join('');
-  const side={left:[0,.5],right:[1,.5],top:[.5,0],bottom:[.5,1]};
-  const edges=graph.connections.map(e=>{
-    const [exitX,exitY]=side[e.from],[entryX,entryY]=side[e.to];
-    return '<mxCell id="e-'+xml(e.id)+'" value="'+attribute(e.label)+'" edge="1" parent="1" source="s-'+xml(e.source)+'" target="s-'+xml(e.target)+'" style="edgeStyle=orthogonalEdgeStyle;endArrow=block;html=0;exitX='+exitX+';exitY='+exitY+';entryX='+entryX+';entryY='+entryY+';"><mxGeometry relative="1" as="geometry"/></mxCell>';
-  }).join('');
-  return '<?xml version="1.0" encoding="UTF-8"?><mxfile host="Workdesk"><diagram name="'+xml(title)+'"><mxGraphModel pageWidth="1200" pageHeight="800"><root><mxCell id="0"/><mxCell id="1" parent="0"/>'+shapes+edges+'</root></mxGraphModel></diagram></mxfile>';
 }

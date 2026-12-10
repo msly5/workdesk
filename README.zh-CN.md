@@ -65,7 +65,7 @@ WORKDESK_PORT=4318 ./start.command
 
 ![Workdesk 英文绘图编辑器中的发布审核流程，包含判断和返工分支](docs/screenshots/diagram-editor.jpg)
 
-导出时可选择 SVG 或可继续编辑的 `.drawio` 文件。MCP 的 `create_card` 和 `update_card` 支持传入含 `shapes` 和 `connections` 的 `diagram` 对象。替换绘图前应通过 `get_card` 读取当前版本。
+点击 **导出 SVG** 即可下载矢量图。MCP 的 `create_card` 和 `update_card` 支持传入含 `shapes` 和 `connections` 的 `diagram` 对象。替换绘图前应通过 `get_card` 读取当前版本。
 
 ## 在一张桌面上工作
 
