@@ -1,6 +1,7 @@
 // Translate only application-authored messages. User content and path suffixes
 // are never run through a general translation or replacement pass.
 const english = new Map([
+  ['卡片样式无效','The card style is invalid.'],
   ['绘图数据无效','The diagram data is invalid.'],
   ['分组格式无效', 'The groups have an invalid format.'],
   ['分组名称为空或重复', 'Group names must be nonempty and unique.'],

@@ -1,6 +1,6 @@
 import { t, getLanguage, setLanguage, formatNumber, formatDate, translateSystemMessage, localizeStatic } from './i18n.js';
 import { localizedActivity } from './messages-app.js';
-import {emptyDiagram,diagramSVG} from './diagram.js';
+import {emptyDiagram,diagramSVG,CARD_LOOKS} from './diagram.js';
 import {editDiagram} from './diagram-editor.js';
 import { icon } from './icons.js';
 import { markdown, escapeHTML as esc, safeURL } from './markdown.js';
@@ -268,7 +268,11 @@ function renderCard(node) {
     body += '<p class="link-description">' + esc(node.content || t("参考资料，随手可得。")) + '</p>';
     footer = '<span>' + (node.localFolder ? t("本机文件夹") : t("参考链接")) + '</span>' + (node.localFolder ? '<button data-edit="' + node.id + '">' + icon('edit') + (esc(t("编辑路径")) + "</button>") : icon('link'));
   }
-  return '<article class="node node-' + node.type + extra + (selected === node.id ? ' selected' : '') + '" data-id="' + node.id + '" style="left:' + node.x + 'px;top:' + node.y + 'px;width:' + node.width + 'px" tabindex="0" aria-label="' + esc(t('{type}：{title}',{type:type[0],title:node.title})) + '">' +
+  const cardStyle=node.cardStyle;
+  const styled=cardStyle && CARD_LOOKS.includes(cardStyle.look) && /^#[0-9a-f]{6}$/i.test(cardStyle.accent);
+  if(styled)extra+=' card-look-'+cardStyle.look;
+  const accent=styled?'--card-accent:'+cardStyle.accent+';':'';
+  return '<article class="node node-' + node.type + extra + (selected === node.id ? ' selected' : '') + '" data-id="' + node.id + '" style="'+accent+'left:' + node.x + 'px;top:' + node.y + 'px;width:' + node.width + 'px" tabindex="0" aria-label="' + esc(t('{type}：{title}',{type:type[0],title:node.title})) + '">' +
     '<div class="node-header"><span class="node-type-icon">' + icon(type[1]) + '</span><span class="node-title">' + esc(node.title || type[0]) + '</span><button class="node-more" data-node-menu="' + node.id + ("\" aria-label=\"" + esc(t("卡片菜单")) + "\">") + icon('more') + '</button></div>' +
     '<div class="node-body">' + body + '</div><div class="node-footer">' + footer + '</div><button class="node-handle" data-connect="' + node.id + ("\" title=\"" + esc(t("按住并拖到另一张卡片")) + "\" aria-label=\"" + esc(t("从这张卡片建立连线")) + "\"></button></article>");
 }
@@ -437,6 +441,12 @@ function renderInspector() {
   $('#inspector').innerHTML = '<div class="inspector-header"><span class="inspector-type">' + icon(type[1]) + type[0] + ("</span><span class=\"inspector-header-actions\"><button class=\"icon-button\" id=\"delete-node\" title=\"" + esc(t("删除卡片")) + "\" aria-label=\"" + esc(t("删除卡片")) + "\">") + icon('trash') + ("</button><button class=\"icon-button\" id=\"close-inspector\" aria-label=\"" + esc(t("关闭编辑器")) + "\">") + icon('close') + '</button></span></div><div class="inspector-main">' + editor + '</div><div class="inspector-footer"><span>' + icon('save') + (esc(t(" 更改自动保存")) + "</span><button id=\"connect-from-editor\">") + icon('link') + (esc(t(" 连接卡片")) + "</button></div>");
   updateContentLimit();
 }
+new MutationObserver(()=>{
+  for(const el of document.querySelectorAll('.node-diagram[data-id] .node-body')){
+    const node=activeTask()?.nodes.find(n=>n.id===el.closest('[data-id]').dataset.id);
+    if(node?.diagram.shapes.length)el.innerHTML=diagramSVG(node.diagram,node.title,true,document.documentElement.dataset.theme==='dark');
+  }
+}).observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
 function refreshNode(id = selected) {
   canvas.refreshNode(id); if (view === 'list') renderList();
   renderHeader(); renderSidebar();
@@ -508,9 +518,27 @@ function setTaskStatus(status) {
   task.status = status; activity('任务状态改为{status}',task,{status}); markChanged(); renderWorkspace();
   toast(status === 'archived' ? t("已归档 · 可以在左下角恢复") : t('任务已设为{status}',{status:STATUS[status]}));
 }
+function editCardStyle(node) {
+  const names={default:'默认',outline:'描边',accent:'侧边色条',soft:'柔和底色'};
+  const options=CARD_LOOKS.map(look=>`<option value="${look}">${esc(t(names[look]))}</option>`).join('');
+  showModal(t('卡片外观'),`<form id="card-look-form"><label class="field">${t('卡片样式')}<select name="look">${options}</select></label>
+    <label class="field">${t('强调色')}<input name="accent" type="color"></label></form>`,
+    `<button class="secondary" data-close-modal>${t('取消')}</button><button class="primary" form="card-look-form">${t('保存')}</button>`);
+  const form=$('#card-look-form'),{look,accent}=form.elements;
+  look.value=node.cardStyle?.look||'default';accent.value=node.cardStyle?.accent||'#7367df';
+  const sync=()=>{accent.disabled=look.value==='default';};
+  look.onchange=sync;sync();
+  form.onsubmit=event=>{
+    event.preventDefault();
+    if(look.value==='default')delete node.cardStyle;
+    else node.cardStyle={look:look.value,accent:accent.value};
+    markChanged();refreshNode(node.id);$('#modal').close();
+  };
+}
 function nodeMenu(anchor, id) {
   const node=activeTask()?.nodes.find(n=>n.id===id);
   popover(anchor,[
+    {label:t("卡片外观"),icon:'settings',action:()=>editCardStyle(node)},
     {label:t("编辑卡片"),icon:'edit',action:() => openEditor(id,'edit')},
     ...((node?.type==='file'||node?.type==='image'&&node.assetId)?[
       {label:t("打开文件"),icon:'external',action:()=>fileAction(id,'open')},

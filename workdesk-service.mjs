@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { open } from 'node:fs/promises';
 import { isUtf8 } from 'node:buffer';
 import { z } from 'zod';
-import {diagramSchema} from './diagram-schema.mjs';
+import {diagramSchema,cardStyleSchema} from './diagram-schema.mjs';
 import {emptyDiagram} from './public/diagram.js';
 import { AppError } from './storage.mjs';
 
@@ -15,6 +15,7 @@ const type = z.enum(['markdown','todo','note','link','file','image','diagram']);
 const text = max => z.string().max(max);
 const pagination = {offset:z.number().int().min(0).default(0).describe('分页起点'),limit:z.number().int().min(1).max(100).default(50).describe('每页条数，最多 100')};
 const cardFields = {
+  card_style:cardStyleSchema.nullable().optional().describe('任务画布卡片的外观与强调色；null 恢复默认。'),
   diagram:diagramSchema.optional().describe('完整流程图。包含 shapes 和 connections 两个数组，仅 diagram 卡片使用。修改前读取最新图。'),
   title:text(500).min(1).optional().describe('卡片标题；仅更新时可省略'),
   content:text(200000).optional().describe('完整 Markdown 正文、便签内容或附件备注；省略则不修改'),
@@ -155,6 +156,8 @@ async function readAttachment(store,args,revision) {
   } finally {await file.close();}
 }
 function applyCardFields(card,args,files,taskId) {
+  if (args.card_style===null)delete card.cardStyle;
+  else if(args.card_style!==undefined)card.cardStyle=args.card_style;
   if (args.diagram!==undefined) {
     if (card.type!=='diagram') throw new AppError('绘图数据无效');
     card.diagram=args.diagram;

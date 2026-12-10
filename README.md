@@ -22,11 +22,17 @@ Screenshots show English mode with fictional sample content.
 
 ## Diagrams
 
-Choose **Diagram** in the task toolbar. Click a shape in the library or drag it onto the page. Drag the round handle on a shape to another shape to connect them. Move a shape to reroute its connectors, or drag its corner to resize it. Select a shape or connector to edit its text in **Properties**. The card saves your changes automatically.
+Choose **Diagram** in the task toolbar. Start with a sequential flow, a decision branch or a review loop, or build your own from 12 shapes. Drag from a round handle to another shape to connect them. The diagram saves to the task card as you edit.
+
+- In **Properties**, choose a theme or set an individual shape’s fill, border and text. Connectors support straight, orthogonal and curved paths, with separate start and end markers.
+- Drag a selection box or Shift-click shapes to move, align or distribute them together. Use ⌘D on Mac or Ctrl+D on Windows to duplicate the selection and its internal connectors.
+- To style the task card itself, open its **⋯** menu and choose **Card appearance**. Apply an outline, a colored edge or a tinted background to any card type.
 
 ![Workdesk diagram editor showing a release review with a decision and a feedback loop](docs/screenshots/diagram-editor.jpg)
 
-Select **Export SVG** to download the drawing as a vector image. The MCP tools `create_card` and `update_card` accept a `diagram` object containing `shapes` and `connections`. Read the current card before replacing its drawing.
+Use **Export PNG** to crop to the drawing or include the full page. Choose 1×, 2× or 3× resolution and an optional transparent background. The dialog shows the output size in pixels. **Export SVG** downloads an editable vector image.
+
+The MCP tools `create_card` and `update_card` accept a `diagram` with `shapes`, `connections` and an optional `theme`. Shapes and connectors accept individual `style` settings. Use `card_style` for the outer card. Read the current card before replacing its drawing.
 
 ## Features
 

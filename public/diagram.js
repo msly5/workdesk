@@ -1,6 +1,10 @@
 // Workdesk diagrams use page coordinates. The editor, thumbnail and SVG export share the geometry.
 export const PAGE = {width:1200, height:800};
-export const KINDS = ['process', 'decision', 'terminal', 'data', 'database', 'ellipse'];
+export const KINDS = ['process', 'decision', 'terminal', 'data', 'database', 'ellipse', 'document', 'subprocess', 'preparation', 'manual', 'delay', 'card'];
+export const THEMES = ['classic','blueprint','monochrome'];
+export const CARD_LOOKS = ['default','outline','accent','soft'];
+export const ARROWS = ['none','triangle','open','diamond','circle'];
+export const LINES = ['solid','dashed','dotted'];
 export const SIDES = ['left', 'right', 'top', 'bottom'];
 export const COLORS = {
   violet:['#f0edff','#7663ba','#392d58'], blue:['#e6f1ff','#507baa','#233e5d'],
@@ -12,8 +16,8 @@ const xml = text => String(text).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001
 export const clamp = (n, min, max) => Math.max(min, Math.min(n,max));
 export function anchor(shape, side) {
   const {x,y,w,h}=shape;
-  const inset=shape.kind==='data'?w*.08:0;
-  return {left:[x+inset,y+h/2],right:[x+w-inset,y+h/2],top:[x+w/2,y],bottom:[x+w/2,y+h]}[side];
+  const inset=({data:.08,manual:.07}[shape.kind]??0)*w;
+  return {left:[x+inset,y+h/2],right:[x+w-inset,y+h/2],top:[x+w/2,y],bottom:[x+w/2,y+h-(shape.kind==='document'?h*.09:0)]}[side];
 }
 export function nearestSide(shape, point) {
   const dx=(point.x-shape.x-shape.w/2)/shape.w, dy=(point.y-shape.y-shape.h/2)/shape.h;
@@ -42,13 +46,19 @@ export function route(a, from, b, to) {
   }
   return [p,u,...turns,v,q];
 }
-export function shapeOutline(kind,w,h) {
+export function shapeOutline(kind,w,h,radius=5) {
   switch(kind) {
+    case 'card': return `<path d="M16 0H${w}V${h}H0V16Z"/>`;
+    case 'document': return `<path d="M0 0H${w}V${h*.91}C${w*.68} ${h*.62} ${w*.32} ${h*1.20} 0 ${h*.91}Z"/>`;
+    case 'subprocess': return `<rect width="${w}" height="${h}" rx="${radius}"/><path d="M10 0V${h}M${w-10} 0V${h}" fill="none"/>`;
+    case 'preparation': return `<polygon points="${[[w*.14,0],[w*.86,0],[w,h/2],[w*.86,h],[w*.14,h],[0,h/2]].join(' ')}"/>`;
+    case 'manual': return `<polygon points="${[[0,0],[w,0],[w*.86,h],[w*.14,h]].join(' ')}"/>`;
+    case 'delay': return `<path d="M0 0H${w*.66}A${w*.34} ${h/2} 0 0 1 ${w*.66} ${h}H0Z"/>`;
     case 'decision':return '<polygon points="'+[[w/2,0],[w,h/2],[w/2,h],[0,h/2]].join(' ')+'"/>';
     case 'data':return '<polygon points="'+[[w*.16,0],[w,0],[w*.84,h],[0,h]].join(' ')+'"/>';
     case 'ellipse':return '<ellipse cx="'+w/2+'" cy="'+h/2+'" rx="'+w/2+'" ry="'+h/2+'"/>';
     case 'database':return '<path d="M0 10C0 -3 '+w+' -3 '+w+' 10V'+(h-10)+'C'+w+' '+(h+3)+' 0 '+(h+3)+' 0 '+(h-10)+'ZM0 10C0 23 '+w+' 23 '+w+' 10"/>';
-    default:return '<rect width="'+w+'" height="'+h+'" rx="'+(kind==='terminal'?h/2:5)+'"/>';
+    default:return '<rect width="'+w+'" height="'+h+'" rx="'+(kind==='terminal'?h/2:radius)+'"/>';
   }
 }
 function wrap(label,maxWidth) {
@@ -71,13 +81,29 @@ const darkColors={
   violet:['#38304b','#b19bd9','#f1e7ff'], blue:['#26394e','#85aed6','#e2efff'],
   green:['#263e34','#8abda2','#e2f7ea'], amber:['#463c29','#ceaa74','#fff1d9'], rose:['#472f39','#cf97a7','#ffe3ed']
 };
-function renderShape(s,selected,interactive,dark) {
-  const [fill,stroke,ink]=(dark?darkColors:COLORS)[s.color];
-  const lines=wrap(s.label,Math.max(32,s.w*(s.kind==='decision'?.55:.8)-8));
-  const capacity=Math.max(1,Math.floor(s.h*(s.kind==='decision'?.55:.78)/16));
+export function styleFor(item,theme='classic',dark=false) {
+  const palette=dark?darkColors:COLORS;
+  const mono=dark?['#272b34','#abb4c3','#edf0f5']:['#ffffff','#586270','#212936'];
+  const colors=theme==='monochrome'?mono:palette[theme==='blueprint'?'blue':item.color]||palette.blue;
+  const stroke=item.kind?colors[1]:(theme==='blueprint'?palette.blue[1]:dark?'#afb9d3':'#677794');
+  return {fill:colors[0],stroke,ink:item.kind?colors[2]:stroke,width:2,line:'solid',size:item.kind?14:13,
+    bold:false,italic:false,align:'center',radius:5,shadow:false,path:'orthogonal',start:'none',end:'triangle',...item.style};
+}
+function lineAttributes(style) {
+  const dash={solid:'',dashed:'8 5',dotted:'2 4'}[style.line];
+  return `stroke="${style.stroke}" stroke-width="${style.width}" stroke-linejoin="round" stroke-linecap="round"${dash?' stroke-dasharray="'+dash+'"':''}`;
+}
+function renderShape(s,selected,interactive,dark,theme) {
+  const style=styleFor(s,theme,dark);
+  const textWidth=s.w*(s.kind==='decision'?.55:.8)-8;
+  const lineHeight=style.size*1.18;
+  const lines=wrap(s.label,Math.max(20,textWidth)*14/style.size);
+  const capacity=Math.max(1,Math.floor(s.h*(s.kind==='decision'?.55:.78)/lineHeight));
   const shown=lines.slice(0,capacity);
   if (shown.length<lines.length) shown[shown.length-1]=shown.at(-1).slice(0,-1)+'…';
-  const label=shown.map((line,i)=>'<tspan x="'+s.w/2+'" y="'+(s.h/2+(i-(shown.length-1)/2)*16+5)+'">'+xml(line)+'</tspan>').join('');
+  const x={left:(s.w-textWidth)/2,center:s.w/2,right:(s.w+textWidth)/2}[style.align];
+  const label=shown.map((line,i)=>`<tspan x="${x}" y="${s.h/2+(i-(shown.length-1)/2)*lineHeight+style.size*.34}">${xml(line)}</tspan>`).join('');
+  const outline=shapeOutline(s.kind,s.w,s.h,style.radius);
   let handles='';
   if (interactive) {
     for (const side of SIDES) {
@@ -86,21 +112,40 @@ function renderShape(s,selected,interactive,dark) {
     }
     if (selected) handles+='<rect class="diagram-grip" data-size="true" x="'+(s.w-5)+'" y="'+(s.h-5)+'" width="10" height="10"/>';
   }
-  return '<g '+(interactive?'data-shape="'+xml(s.id)+'" class="diagram-shape'+(selected?' is-selected':'')+'" ':'')+'transform="translate('+s.x+' '+s.y+')"><title>'+xml(s.label)+'</title><g fill="'+fill+'" stroke="'+stroke+'" stroke-width="'+(selected?3:2)+'">'+shapeOutline(s.kind,s.w,s.h)+'</g><text text-anchor="middle" font-size="14" fill="'+ink+'" pointer-events="none">'+label+'</text>'+handles+'</g>';
+  const attrs=interactive?`data-shape="${xml(s.id)}" class="diagram-shape${selected?' is-selected':''}"`:'';
+  const shadow=style.shadow?`<g transform="translate(3 4)" fill="#19243a" opacity=".16">${outline}</g>`:'';
+  const selection=selected?`<rect x="-4" y="-4" width="${s.w+8}" height="${s.h+8}" rx="4" stroke="#9974e8" stroke-dasharray="3 4" fill="none" pointer-events="none"/>`:'';
+  return `<g ${attrs} transform="translate(${s.x} ${s.y})"><title>${xml(s.label)}</title>${shadow}<g fill="${style.fill}" ${lineAttributes(style)}>${outline}</g><text text-anchor="${{left:'start',center:'middle',right:'end'}[style.align]}" font-size="${style.size}" font-weight="${style.bold?700:400}" font-style="${style.italic?'italic':'normal'}" fill="${style.ink}" pointer-events="none">${label}</text>${selection}${handles}</g>`;
 }
-export function diagramMarkup(graph,{selected=null,interactive=false,dark=false}={}) {
+function arrow(kind,tip,previous,style) {
+  if(kind==='none')return '';
+  const angle=Math.atan2(tip[1]-previous[1],tip[0]-previous[0])*180/Math.PI;
+  const symbol={triangle:'<path d="M0 0L-11 -5V5Z"/>',open:'<path d="M-10 -5L0 0L-10 5" fill="none"/>',diamond:'<path d="M0 0L-7 -4L-14 0L-7 4Z"/>',circle:'<circle cx="-4" cy="0" r="4"/>'}[kind];
+  return `<g transform="translate(${tip.join(' ')}) rotate(${angle})" fill="${style.stroke}" stroke="${style.stroke}" stroke-width="1.5">${symbol}</g>`;
+}
+function renderEdge(edge,a,b,style,interactive,selected,dark) {
+  const p=anchor(a,edge.from),q=anchor(b,edge.to);
+  let points=route(a,edge.from,b,edge.to);
+  let mid=points[Math.floor((points.length-1)/2)].map((v,j)=>(v+points[Math.ceil((points.length-1)/2)][j])/2);
+  let path='M'+points.join(' L');
+  if(style.path==='straight'){points=[p,q];path='M'+p+' L'+q;mid=p.map((v,i)=>(v+q[i])/2);}
+  if(style.path==='curved'){
+    const d=clamp(Math.hypot(q[0]-p[0],q[1]-p[1])/2,24,130);
+    const c=p.map((v,i)=>v+normal[edge.from][i]*d),e=q.map((v,i)=>v+normal[edge.to][i]*d);
+    points=[p,c,e,q];path=`M${p} C${c} ${e} ${q}`;mid=p.map((v,i)=>(v+3*c[i]+3*e[i]+q[i])/8);
+  }
+  const hit=interactive?`<path d="${path}" stroke="transparent" stroke-width="16" fill="none" pointer-events="stroke"/>`:'';
+  const highlight=selected?`<path d="${path}" fill="none" stroke="#9974e8" opacity=".35" stroke-width="${style.width+5}"/>`:'';
+  const label=edge.label?`<text x="${mid[0]}" y="${mid[1]-6}" text-anchor="middle" font-size="${style.size}" font-style="${style.italic?'italic':'normal'}" font-weight="${style.bold?700:400}" fill="${style.ink}" stroke="${dark?'#1c2029':'white'}" stroke-width="3" paint-order="stroke">${xml(edge.label)}</text>`:'';
+  return `<g ${interactive?'data-connection="'+xml(edge.id)+'"':''}>${highlight}<path d="${path}" fill="none" ${lineAttributes(style)}/>${arrow(style.start,p,points[1],style)}${arrow(style.end,q,points.at(-2),style)}${hit}${label}</g>`;
+}
+export function diagramMarkup(graph,{selected=null,multiple=new Set(),interactive=false,dark=false}={}) {
   const shapes=new Map(graph.shapes.map(s=>[s.id,s]));
   const edges=graph.connections.map(edge=>{
-    const a=shapes.get(edge.source), b=shapes.get(edge.target);
-    if (!a||!b) return '';
-    const points=route(a,edge.from,b,edge.to), last=points.at(-1), offset=normal[edge.to];
-    const [x,y]=last, [dx,dy]=offset;
-    const arrow=[last,[x+10*dx+4*dy,y+10*dy-4*dx],[x+10*dx-4*dy,y+10*dy+4*dx]];
-    const stroke=interactive&&edge.id===selected?'#916af4':dark?'#afb9d3':'#677794';
-    const i=Math.floor((points.length-1)/2),mid=points[i].map((v,j)=>(v+points[i+1][j])/2);
-    return '<g '+(interactive?'data-connection="'+xml(edge.id)+'"':'')+'><polyline points="'+points.join(' ')+'" fill="none" stroke="'+stroke+'" stroke-width="2" stroke-linejoin="round"/><polygon points="'+arrow.join(' ')+'" fill="'+stroke+'"/>'+(interactive?'<polyline points="'+points.join(' ')+'" stroke="transparent" stroke-width="14" fill="none" pointer-events="stroke"/>':'')+(edge.label?'<text x="'+mid[0]+'" y="'+(mid[1]-6)+'" text-anchor="middle" font-size="13" fill="'+stroke+'" stroke="'+(dark?'#1c2029':'white')+'" stroke-width="4" paint-order="stroke">'+xml(edge.label)+'</text>':'')+'</g>';
+    const a=shapes.get(edge.source),b=shapes.get(edge.target);
+    return a&&b?renderEdge(edge,a,b,styleFor(edge,graph.theme,dark),interactive,interactive&&edge.id===selected,dark):'';
   }).join('');
-  return '<g font-family="system-ui, sans-serif">'+edges+graph.shapes.map(s=>renderShape(s,interactive&&s.id===selected,interactive,dark)).join('')+'</g>';
+  return '<g font-family="system-ui, sans-serif">'+edges+graph.shapes.map(s=>renderShape(s,interactive&&(s.id===selected||multiple.has(s.id)),interactive,dark,graph.theme)).join('')+'</g>';
 }
 function bounds(graph) {
   if (!graph.shapes.length) return [0,0,PAGE.width,PAGE.height];
@@ -111,4 +156,33 @@ function bounds(graph) {
 export function diagramSVG(graph,title,preview=false,dark=false) {
   const box=preview?bounds(graph):[0,0,PAGE.width,PAGE.height];
   return '<svg xmlns="http://www.w3.org/2000/svg" role="img" viewBox="'+box.join(' ')+'" width="'+box[2]+'" height="'+box[3]+'"><title>'+xml(title)+'</title>'+diagramMarkup(graph,{dark})+'</svg>';
+}
+
+// Templates are ordinary editable objects, with fresh IDs on every insertion.
+export function flowTemplate(kind,label,uid) {
+  const graph=emptyDiagram();
+  function shape(kind,text,x,y,color) {
+    const id=uid();
+    graph.shapes.push({id,kind,label:label(text),x,y,w:160,h:kind==='decision'?100:76,color});
+    return id;
+  }
+  function edge(source,target,from='right',to='left',text='',style) {
+    graph.connections.push({id:uid(),source,target,from,to,label:text?label(text):'',...(style?{style}:{})});
+  }
+  const start=shape('terminal','开始',70,310,'green');
+  const work=shape('process','处理',320,310,'blue');
+  edge(start,work);
+  if(kind==='linear') {
+    const record=shape('document','记录结果',580,310,'violet');
+    edge(work,record);edge(record,shape('terminal','结束',870,310,'green'));
+  } else {
+    const decision=shape('decision','通过？',590,298,'amber');
+    const end=shape('terminal','结束',900,310,'green');
+    edge(work,decision);edge(decision,end,'right','left','是');
+    const revise=shape('process',kind==='loop'?'调整':'其他处理',590,545,'rose');
+    edge(decision,revise,'bottom','top','否');
+    if(kind==='loop')edge(revise,work,'left','bottom','',{path:'curved',line:'dashed'});
+    else edge(revise,end,'right','bottom');
+  }
+  return graph;
 }

@@ -181,7 +181,12 @@ test('diagram cards round-trip through MCP, reject invalid endpoints and preserv
   const base=await (await fetch(url+'/api/state')).json();
   assert.deepEqual((await call('get_card',{task_id,card_id:card.id})).card.diagram,diagram);
   const changed=structuredClone(diagram);changed.shapes[0].label='Updated';
-  await call('update_card',{task_id,card_id:card.id,diagram:changed});
+  changed.theme='blueprint';
+  changed.shapes[0].style={fill:'#abcdef',shadow:true,radius:15};
+  changed.connections[0].style={path:'curved',start:'circle',end:'diamond'};
+  const cardStyle={look:'accent',accent:'#346995'};
+  await call('update_card',{task_id,card_id:card.id,diagram:changed,card_style:cardStyle});
+  assert.deepEqual((await call('get_card',{task_id,card_id:card.id})).card.cardStyle,cardStyle);
   const local=structuredClone(base);
   local.tasks.find(t=>t.id===task_id).nodes.find(n=>n.id===card.id).diagram.shapes.pop();
   const {createChanges}=await import('../public/changes.js');
@@ -189,5 +194,9 @@ test('diagram cards round-trip through MCP, reject invalid endpoints and preserv
   assert.equal(stale.status,409);
   const invalid={...diagram,connections:[{...diagram.connections[0],target:'missing'}]};
   assert.equal((await raw('update_card',{task_id,card_id:card.id,diagram:invalid})).isError,true);
-  assert.deepEqual((await call('get_card',{task_id,card_id:card.id})).card.diagram,changed);
+  assert.equal((await raw('update_card',{task_id,card_id:card.id,card_style:{look:'accent',accent:'invalid'}})).isError,true);
+  await call('update_card',{task_id,card_id:card.id,card_style:null});
+  const restored=(await call('get_card',{task_id,card_id:card.id})).card;
+  assert.equal(restored.cardStyle,undefined);
+  assert.deepEqual(restored.diagram,changed);
 });

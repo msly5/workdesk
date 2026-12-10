@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {diagramSVG,route,anchor,nearestSide,SIDES} from '../public/diagram.js';
+import {diagramSchema} from '../diagram-schema.mjs';
+import {diagramSVG,flowTemplate,route,anchor,nearestSide,SIDES} from '../public/diagram.js';
 const first={id:'a',kind:'data',color:'blue',x:40,y:80,w:160,h:72,label:'<Input & "review">'};
 const last={...first,id:'b',x:400,y:310,kind:'decision',label:'Ready?'};
 const graph={shapes:[first,last],connections:[{id:'c',source:'a',target:'b',from:'right',to:'left',label:'Yes & go'}]};
@@ -16,5 +17,31 @@ test('connectors meet their chosen boundaries after movement and resizing',()=>{
 test('SVG export preserves escaped labels and connector paths without editor handles',()=>{
   const svg=diagramSVG(graph,'Flow <v1>');
   assert.match(svg,/&lt;v1&gt;/);assert.match(svg,/Yes &amp; go/);assert.doesNotMatch(svg,/data-port|diagram-grip|<Input/);
-  assert.match(svg,/<polyline points="/);
+  assert.match(svg,/<path d="M[^"]+ L/);
+});
+
+test('template graphs save with ordinary editable shapes and valid connectors',()=>{
+  for(const kind of ['linear','branch','loop']){
+    let next=0;
+    const template=flowTemplate(kind,text=>'translated '+text,()=>String(++next));
+    assert.ok(diagramSchema.safeParse(template).success);
+    assert.equal(template.shapes.length,kind==='linear'?4:5);
+    assert.equal(template.connections.length,kind==='linear'?3:5);
+    assert.ok(template.shapes.every(s=>s.label.startsWith('translated ')));
+  }
+});
+
+test('styled shapes and connectors survive light and dark SVG export',()=>{
+  const styled=structuredClone(graph);
+  styled.theme='monochrome';
+  styled.shapes[0].style={fill:'#abcdef',size:24,bold:true,align:'left'};
+  styled.connections[0].style={path:'curved',line:'dashed',start:'circle',end:'open'};
+  for(const dark of [false,true]){
+    const svg=diagramSVG(styled,'Styled diagram',false,dark);
+    assert.match(svg,/fill="#abcdef"/);
+    assert.match(svg,/text-anchor="start" font-size="24" font-weight="700"/);
+    assert.match(svg,/<path d="M[^"]+ C[^"]+"[^>]+stroke-dasharray="8 5"/);
+    assert.match(svg,/<circle cx="-4"/);
+    assert.doesNotMatch(svg,/data-port|diagram-grip/);
+  }
 });
