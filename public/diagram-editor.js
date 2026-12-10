@@ -1,5 +1,6 @@
-import {PAGE,KINDS,ANNOTATIONS,labelLimit,labelLayout,COLORS,anchor,nearestSide,clamp,diagramMarkup,diagramSVG,shapeOutline,styleFor,flowTemplate} from './diagram.js';
+import {MAX_PAGE_SIDE,pageOf,expandedPage,KINDS,ANNOTATIONS,labelLimit,labelLayout,COLORS,anchor,nearestSide,clamp,diagramMarkup,diagramSVG,shapeOutline,styleFor,flowTemplate} from './diagram.js';
 import {DiagramViewport} from './diagram-viewport.js';
+import {editPageSize} from './diagram-page-size.js';
 import {pngDialog} from './diagram-export.js';
 import {formatPanel,themeControl,syncFormat} from './diagram-format.js';
 import {t} from './i18n.js';
@@ -29,9 +30,9 @@ export function editDiagram({node,onChange,download}) {
     '<button type="button" data-action="export">'+icon('download')+' '+t('导出 SVG')+'</button>'+'<button data-action="done" class="primary">'+t('关闭绘图')+'</button></header>'+
     '<div class="diagram-layout"><aside class="diagram-library"><h2>'+t('文字与标注')+'</h2><div class="diagram-palette annotation-tools">'+palette(ANNOTATIONS)+'</div><h2>'+t('图形库')+'</h2><div class="diagram-palette">'+palette(KINDS.filter(kind=>!ANNOTATIONS.includes(kind)))+'</div><div class="diagram-templates"><h2>'+t('流程模板')+'</h2>'+
     [['linear','顺序流程'],['branch','条件分支'],['loop','审核循环']].map(([key,text])=>'<button data-template="'+key+'">'+t(text)+'</button>').join('')+'</div></aside>' +
-    '<div class="diagram-center"><div class="diagram-scroll"><svg class="diagram-page" viewBox="0 0 1200 800" tabindex="0" aria-label="'+t('绘图画布')+'"><defs><pattern id="diagram-dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="8" cy="8" r="1"/></pattern></defs><g class="diagram-paper" pointer-events="none"><rect width="1200" height="800"/><rect width="1200" height="800" fill="url(#diagram-dots)"/></g><g class="diagram-objects"></g><path class="diagram-guide" fill="none" pointer-events="none"/></svg></div>'+
+    '<div class="diagram-center"><div class="diagram-scroll"><svg class="diagram-page" tabindex="0" aria-label="'+t('绘图画布')+'"><defs><pattern id="diagram-dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="8" cy="8" r="1"/></pattern></defs><g class="diagram-paper" pointer-events="none"><rect/><rect fill="url(#diagram-dots)"/></g><g class="diagram-objects"></g><path class="diagram-guide" fill="none" pointer-events="none"/></svg></div>'+
     '<footer><span>'+t('拖动空白处平移，Shift 拖动框选。')+'</span><div class="diagram-navigation">'+button('marquee','框选图形','marquee')+button('fit','适应窗口','fit')+'<label>'+t('缩放')+' <select class="diagram-zoom"><option value="fit">'+t('适应窗口')+'</option><option>75%</option><option>100%</option><option>150%</option><option>200%</option></select></label></div></footer></div>'+
-    '<aside class="diagram-properties"><h2>'+t('属性')+'</h2>'+themeControl()+
+    '<aside class="diagram-properties"><h2>'+t('属性')+'</h2><button type="button" class="diagram-size-button" data-action="page-size"><span>'+t('画布尺寸')+'</span><span data-page-dimensions></span></button>'+themeControl()+
     '<section class="diagram-arrange" hidden><h3>'+t('排列选中图形')+'</h3>'+[
       ['left','左对齐'],['cx','水平居中'],['right','右对齐'],['top','顶对齐'],['cy','垂直居中'],['bottom','底对齐'],
       ['spaceX','水平等间距'],['spaceY','垂直等间距']
@@ -49,7 +50,29 @@ export function editDiagram({node,onChange,download}) {
     const shape=item();
     $('.diagram-overflow').hidden=!shape?.kind || !labelLayout(shape,styleFor(shape,graph.theme)).truncated;
   }
+  function syncPaper(keepScale=false) {
+    const page=pageOf(graph),old=view.page;
+    if(!old || page.x!==old.x || page.y!==old.y || page.width!==old.width || page.height!==old.height){
+      if(keepScale && view.fixedScale===null)view.fixedScale=view.scale;
+      view.page=page;
+      if(view.fixedScale===null)view.fit();
+      drawView();syncZoom();
+    }
+    const dimensions=$('[data-page-dimensions]');
+    const size=page.width+' × '+page.height;
+    if(dimensions.textContent!==size || svg.dataset.origin!==page.x+','+page.y){
+      dimensions.textContent=size;svg.dataset.origin=page.x+','+page.y;
+      for(const rect of svg.querySelectorAll('.diagram-paper rect')){
+        for(const [key,value] of Object.entries(page))rect.setAttribute(key,value);
+      }
+    }
+  }
+  function growAround(shapes,base=pageOf(graph)){
+    const next=expandedPage(base,shapes);
+    if(next!==base){graph.page=next;syncPaper(true);}
+  }
   function draw() {
+    syncPaper();
     updateTextFit();
     objects.innerHTML=diagramMarkup(graph,{selected,multiple,interactive:true,dark:document.documentElement.dataset.theme==='dark'});
   }
@@ -96,6 +119,7 @@ export function editDiagram({node,onChange,download}) {
     const shapes=selectedShapes();if(shapes.length<2)return;
     const before=snapshot();
     const horizontal=['left','right','cx','spaceX'].includes(mode);
+    const page=pageOf(graph);
     const pos=horizontal?'x':'y',size=horizontal?'w':'h';
     const start=Math.min(...shapes.map(s=>s[pos])),end=Math.max(...shapes.map(s=>s[pos]+s[size]));
     if(mode.startsWith('space')){
@@ -103,7 +127,7 @@ export function editDiagram({node,onChange,download}) {
       const gap=(end-start-shapes.reduce((sum,s)=>sum+s[size],0))/(shapes.length-1);
       let cursor=start;
       for(const shape of shapes.sort((a,b)=>a[pos]-b[pos])){
-        shape[pos]=clamp(Math.round(cursor),0,(horizontal?PAGE.width:PAGE.height)-shape[size]);
+        shape[pos]=clamp(Math.round(cursor),page[pos],page[pos]+(horizontal?page.width:page.height)-shape[size]);
         cursor+=shape[size]+gap;
       }
     }else{
@@ -116,11 +140,17 @@ export function editDiagram({node,onChange,download}) {
     const transform=svg.getScreenCTM();
     return new DOMPoint(e.clientX,e.clientY).matrixTransform(transform.inverse());
   }
+  function growthBounds(page){
+    return {left:Math.max(-MAX_PAGE_SIDE,page.x+page.width-MAX_PAGE_SIDE),
+      top:Math.max(-MAX_PAGE_SIDE,page.y+page.height-MAX_PAGE_SIDE),
+      right:page.x+MAX_PAGE_SIDE,bottom:page.y+MAX_PAGE_SIDE};
+  }
   function fitAnnotation(shape) {
     if(!ANNOTATIONS.includes(shape.kind))return;
     const style=styleFor(shape,graph.theme);
-    shape.h=Math.min(PAGE.height,Math.max(shape.h,labelLayout(shape,style).requiredHeight));
-    shape.y=Math.min(shape.y,PAGE.height-shape.h);
+    const page=pageOf(graph);
+    shape.h=Math.min(page.y+MAX_PAGE_SIDE-shape.y,Math.max(shape.h,labelLayout(shape,style).requiredHeight));
+    growAround([shape],page);
   }
 
   let inline=null;
@@ -177,9 +207,6 @@ export function editDiagram({node,onChange,download}) {
     };
     box.onblur=()=>finish();box.focus();box.select();
   }
-  function onPage(p){
-    return p.x>=0 && p.x<=PAGE.width && p.y>=0 && p.y<=PAGE.height;
-  }
   function reveal(shape){
     const [x,y,w,h]=view.viewBox;
     if(shape.x+shape.w<x || shape.x>x+w || shape.y+shape.h<y || shape.y>y+h){
@@ -193,11 +220,20 @@ export function editDiagram({node,onChange,download}) {
     let x,y;
     if(pos){x=pos.x-w/2;y=pos.y-h/2;}
     else {
+      const page=pageOf(graph),[vx,vy,vw]=view.viewBox;
+      const left=clamp(Math.max(page.x,vx)+64,page.x,page.x+page.width-w);
+      const top=clamp(Math.max(page.y,vy)+64,page.y,page.y+page.height-h);
+      const columns=Math.max(1,Math.floor(Math.min(vw,page.width)/180));
       let slot=0;
-      while(slot<36 && graph.shapes.some(s=>Math.abs(s.x-(72+(slot%6)*180))<66 && Math.abs(s.y-(80+Math.floor(slot/6)*124))<50))slot++;
-      x=72+(slot%6)*180;y=80+(Math.floor(slot/6)%6)*124;
+      do{
+        x=left+(slot%columns)*180;y=top+Math.floor(slot/columns)*124;slot++;
+      }while(slot<=graph.shapes.length && graph.shapes.some(s=>Math.abs(s.x-x)<66 && Math.abs(s.y-y)<50));
     }
-    const shape={id:key(),kind,x:clamp(Math.round(x),0,PAGE.width-w),y:clamp(Math.round(y),0,PAGE.height-h),w,h,label:t(names[kind]),color:kind==='note'?'amber':'violet'};
+    const page=pageOf(graph);
+    const limits=growthBounds(page);
+    const shape={id:key(),kind,x:clamp(Math.round(x),limits.left,limits.right-w),
+      y:clamp(Math.round(y),limits.top,limits.bottom-h),w,h,label:t(names[kind]),color:kind==='note'?'amber':'violet'};
+    growAround([shape],page);
     graph.shapes.push(shape);multiple.clear();multiple.add(shape.id);selected=shape.id;
     reveal(shape);
     if(ANNOTATIONS.includes(kind)){refresh();editOnCanvas(shape,before);}else commit(before);
@@ -227,7 +263,7 @@ export function editDiagram({node,onChange,download}) {
     $('[data-action=undo]').disabled=false;
     $('[data-action=redo]').disabled=true;
   };
-  const view=new DiagramViewport(),zoomSelect=$('.diagram-zoom'),marquee=$('[data-action=marquee]');
+  const view=new DiagramViewport(pageOf(graph)),zoomSelect=$('.diagram-zoom'),marquee=$('[data-action=marquee]');
   let spaceHeld=false,boxMode=false;
   marquee.setAttribute('aria-pressed','false');
   function drawView() {
@@ -300,14 +336,16 @@ export function editDiagram({node,onChange,download}) {
     const ids=new Map(originals.map(s=>[s.id,key()]));
     const edges=graph.connections.filter(e=>ids.has(e.source)&&ids.has(e.target));
     if(edges.length+graph.connections.length>500)return;
-    const dx=clamp(20,0,PAGE.width-Math.max(...originals.map(s=>s.x+s.w)));
-    const dy=clamp(20,0,PAGE.height-Math.max(...originals.map(s=>s.y+s.h)));
+    const page=pageOf(graph);
+    const dx=clamp(20,0,page.x+MAX_PAGE_SIDE-Math.max(...originals.map(s=>s.x+s.w)));
+    const dy=clamp(20,0,page.y+MAX_PAGE_SIDE-Math.max(...originals.map(s=>s.y+s.h)));
     multiple.clear();
     for(const original of originals){
       const copy={...structuredClone(original),id:ids.get(original.id),x:original.x+dx,y:original.y+dy};
       graph.shapes.push(copy);multiple.add(copy.id);
     }
     for(const edge of edges)graph.connections.push({...structuredClone(edge),id:key(),source:ids.get(edge.source),target:ids.get(edge.target)});
+    growAround(selectedShapes(),page);
     selected=ids.get(selected);
     return true;
   }
@@ -346,7 +384,9 @@ export function editDiagram({node,onChange,download}) {
     const b=e.target.closest('button');if(!b)return;
     if(b.dataset.template && !graph.shapes.length){
       const before=snapshot(),template=flowTemplate(b.dataset.template,t,key);
-      Object.assign(graph,template);commit(before);return;
+      const page=pageOf(graph);
+      for(const shape of template.shapes){shape.x+=page.x;shape.y+=page.y;}
+      Object.assign(graph,template);growAround(template.shapes,page);commit(before);return;
     }
     if(b.dataset.arrange)return arrange(b.dataset.arrange);
     if(b.dataset.kind)return insert(b.dataset.kind);
@@ -363,6 +403,11 @@ export function editDiagram({node,onChange,download}) {
       commit(before);return;
     }
     switch(b.dataset.action) {
+      case 'page-size':return editPageSize(graph,(width,height)=>{
+        const page=pageOf(graph);
+        if(width===page.width && height===page.height)return;
+        const before=snapshot();graph.page={...page,width,height};commit(before);fitView();
+      });
       case 'fit':fitView();svg.focus();return;
       case 'marquee':
         boxMode=!boxMode;marquee.setAttribute('aria-pressed',String(boxMode));
@@ -387,7 +432,7 @@ export function editDiagram({node,onChange,download}) {
   svg.ondragover=e=>{if(e.dataTransfer.types.includes('application/x-workdesk-shape'))e.preventDefault();};
   svg.ondrop=e=>{
     e.preventDefault();const pos=point(e);
-    if(onPage(pos))insert(e.dataTransfer.getData('application/x-workdesk-shape'),pos);
+    insert(e.dataTransfer.getData('application/x-workdesk-shape'),pos);
   };
   // SVG objects are redrawn on selection, so native dblclick targets are not stable.
   let previousTap=null;
@@ -399,7 +444,7 @@ export function editDiagram({node,onChange,download}) {
     const current=item();
     if(current?.kind)editOnCanvas(current);
     else if(current){label.focus();label.select();}
-    else if(onPage(point(e)))insert('text',point(e));
+    else insert('text',point(e));
   }
   svg.onpointerdown=e=>{
     if(gesture || (e.button!==0 && e.button!==1))return;
@@ -446,18 +491,22 @@ export function editDiagram({node,onChange,download}) {
     }
     const jitter=Math.hypot(e.clientX-gesture.clientX,e.clientY-gesture.clientY)<4;
     const dx=jitter&&!resizing?0:Math.round(p.x-origin.x),dy=jitter&&!resizing?0:Math.round(p.y-origin.y);
+    const page=pageOf(gesture.before),limits=growthBounds(page);
     if(resizing){
-      shape.w=clamp(original.w+dx,64,PAGE.width-shape.x);shape.h=clamp(original.h+dy,40,PAGE.height-shape.y);
+      shape.w=clamp(original.w+dx,64,limits.right-shape.x);
+      shape.h=clamp(original.h+dy,40,limits.bottom-shape.y);
     }else{
       const initial=gesture.before.shapes.filter(s=>multiple.has(s.id));
-      const offsetX=clamp(dx,-Math.min(...initial.map(s=>s.x)),PAGE.width-Math.max(...initial.map(s=>s.x+s.w)));
-      const offsetY=clamp(dy,-Math.min(...initial.map(s=>s.y)),PAGE.height-Math.max(...initial.map(s=>s.y+s.h)));
+      const offsetX=clamp(dx,limits.left-Math.min(...initial.map(s=>s.x)),limits.right-Math.max(...initial.map(s=>s.x+s.w)));
+      const offsetY=clamp(dy,limits.top-Math.min(...initial.map(s=>s.y)),limits.bottom-Math.max(...initial.map(s=>s.y+s.h)));
       for(const start of initial){
         const target=graph.shapes.find(s=>s.id===start.id);
         target.x=start.x+offsetX;target.y=start.y+offsetY;
       }
     }
-    draw();
+    // Derive the page from the start of this drag, including when the pointer returns inside it.
+    if(gesture.before.page)graph.page=gesture.before.page;else delete graph.page;
+    growAround(selectedShapes(),page);draw();
   }
   function end(e,cancel=false) {
     if(!gesture||gesture.id!==e.pointerId)return;

@@ -125,3 +125,7 @@ html[data-theme] body .node.card-look-soft { background:color-mix(in srgb,var(--
 }
 
 .diagram-overflow { margin:6px 0; font-size:12px; color:var(--muted); }
+.diagram-size-button { display:flex; align-items:center; justify-content:space-between; gap:8px; width:100%; border:1px solid var(--line); border-radius:6px; padding:7px 8px; margin-bottom:10px; font-size:12px; }
+.diagram-size-button [data-page-dimensions] { color:var(--muted); font-variant-numeric:tabular-nums; }
+.diagram-size-dialog input { width:7em; padding:5px 7px; color:var(--ink); background:var(--surface,#fff); border:1px solid var(--line); border-radius:5px; }
+.diagram-size-dialog p { font-size:12px; color:var(--muted); }

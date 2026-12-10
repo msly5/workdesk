@@ -30,3 +30,11 @@ test('zoom keeps the world point under the pointer fixed after panning, even at 
     pointer().forEach((value,i)=>assert.ok(Math.abs(value-initial[i])<1e-9));
   }
 });
+
+test('fit centers a resized page even when it extends above and to the left of zero',()=>{
+  const view=new DiagramViewport({x:-700,y:-800,width:3000,height:2000});
+  view.width=900;view.height=600;
+  assert.deepEqual(view.viewBox,[-700,-800,3000,2000]);
+  view.zoomAt(2);view.panFrom(view.x,view.y,100,200);view.fit();
+  assert.deepEqual(view.viewBox,[-700,-800,3000,2000]);
+});

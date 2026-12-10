@@ -1,5 +1,23 @@
 // Workdesk diagrams use page coordinates. The editor, thumbnail and SVG export share the geometry.
-export const PAGE = {width:1200, height:800};
+export const PAGE = {x:0,y:0,width:1200,height:800};
+export const MAX_PAGE_SIDE=32768;
+export const pageOf=graph=>({...PAGE,...graph.page});
+
+export function expandedPage(page,shapes) {
+  if(!shapes.length)return page;
+  function expand(start,size,low,high){
+    const end=start+size;
+    if(low>=start && high<=end)return [start,size];
+    // Grow in strips so a small drag leaves room for the next step.
+    const nextStart=Math.max(-MAX_PAGE_SIDE,Math.ceil(Math.max(end,high))-MAX_PAGE_SIDE,start-256*Math.ceil(Math.max(0,start-low)/256));
+    const nextEnd=Math.min(nextStart+MAX_PAGE_SIDE,end+256*Math.ceil(Math.max(0,high-end)/256));
+    return [nextStart,nextEnd-nextStart];
+  }
+  const [x,width]=expand(page.x,page.width,Math.min(...shapes.map(s=>s.x)),Math.max(...shapes.map(s=>s.x+s.w)));
+  const [y,height]=expand(page.y,page.height,Math.min(...shapes.map(s=>s.y)),Math.max(...shapes.map(s=>s.y+s.h)));
+  if(x===page.x && y===page.y && width===page.width && height===page.height)return page;
+  return {x,y,width,height};
+}
 export const ANNOTATIONS = ['text','note','callout'];
 export const labelLimit = kind => ANNOTATIONS.includes(kind)?1024:kind?160:80;
 export const KINDS = [...ANNOTATIONS, 'process', 'decision', 'terminal', 'data', 'database', 'ellipse', 'document', 'subprocess', 'preparation', 'manual', 'delay', 'card'];
@@ -181,13 +199,17 @@ export function diagramMarkup(graph,{selected=null,multiple=new Set(),interactiv
   return '<g font-family="system-ui, sans-serif">'+edges+graph.shapes.map(s=>renderShape(s,interactive&&(s.id===selected||multiple.has(s.id)),interactive,dark,graph.theme)).join('')+'</g>';
 }
 function bounds(graph) {
-  if (!graph.shapes.length) return [0,0,PAGE.width,PAGE.height];
+  if (!graph.shapes.length) return pageBox(graph);
   const shapes=graph.shapes;
   const x=Math.min(...shapes.map(s=>s.x))-40,y=Math.min(...shapes.map(s=>s.y))-40;
   return [x,y,Math.max(...shapes.map(s=>s.x+s.w))-x+40,Math.max(...shapes.map(s=>s.y+s.h))-y+40];
 }
+export function pageBox(graph){
+  const {x,y,width,height}=pageOf(graph);
+  return [x,y,width,height];
+}
 export function diagramSVG(graph,title,preview=false,dark=false) {
-  const box=preview?bounds(graph):[0,0,PAGE.width,PAGE.height];
+  const box=preview?bounds(graph):pageBox(graph);
   return '<svg xmlns="http://www.w3.org/2000/svg" role="img" viewBox="'+box.join(' ')+'" width="'+box[2]+'" height="'+box[3]+'"><title>'+xml(title)+'</title>'+diagramMarkup(graph,{dark})+'</svg>';
 }
 

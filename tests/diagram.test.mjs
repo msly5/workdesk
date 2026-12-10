@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {diagramSchema} from '../diagram-schema.mjs';
-import {diagramSVG,diagramMarkup,labelLayout,styleFor,flowTemplate,route,anchor,nearestSide,SIDES} from '../public/diagram.js';
+import {PAGE,MAX_PAGE_SIDE,expandedPage,pageOf,diagramSVG,diagramMarkup,labelLayout,styleFor,flowTemplate,route,anchor,nearestSide,SIDES} from '../public/diagram.js';
 const first={id:'a',kind:'data',color:'blue',x:40,y:80,w:160,h:72,label:'<Input & "review">'};
 const last={...first,id:'b',x:400,y:310,kind:'decision',label:'Ready?'};
 const graph={shapes:[first,last],connections:[{id:'c',source:'a',target:'b',from:'right',to:'left',label:'Yes & go'}]};
@@ -71,4 +71,24 @@ test('annotation layout respects line breaks, grapheme clusters, vertical alignm
   assert.ok(diagramSchema.safeParse(graph).success);
   graph.shapes[0].kind='process';
   assert.equal(diagramSchema.safeParse(graph).success,false);
+});
+
+test('page growth contains all four edges and legacy drawings retain the original page',()=>{
+  assert.deepEqual(pageOf(graph),PAGE);
+  const left={...first,x:-210,y:-12},right={...last,x:2100,y:2450};
+  const page=expandedPage(PAGE,[left,right]);
+  const drawing={...graph,page,shapes:[left,right]};
+  assert.ok(diagramSchema.safeParse(drawing).success);
+  assert.ok(!diagramSchema.safeParse({...drawing,page:undefined}).success);
+  assert.ok(!diagramSchema.safeParse({...drawing,page:{...page,width:MAX_PAGE_SIDE+1}}).success);
+  assert.deepEqual(expandedPage(page,[left,right]),page);
+  assert.ok(diagramSVG(drawing,'Wide').includes('viewBox="'+[page.x,page.y,page.width,page.height].join(' ')+'"'));
+  assert.match(diagramSVG(graph,'Old'),/viewBox="0 0 1200 800"/);
+});
+
+test('growth at the page limit uses the remaining room without dropping the opposite edge',()=>{
+  const page={x:-800,y:0,width:MAX_PAGE_SIDE-12,height:800};
+  const next=expandedPage(page,[{x:-810,y:0,w:80,h:42}]);
+  assert.equal(next.width,MAX_PAGE_SIDE);
+  assert.equal(next.x+next.width,page.x+page.width);
 });
