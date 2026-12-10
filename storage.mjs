@@ -1,4 +1,5 @@
 import { mkdir, readFile, writeFile, rename, copyFile, access, rm } from 'node:fs/promises';
+import {diagramSchema} from './diagram-schema.mjs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
@@ -7,7 +8,7 @@ import { mergeStates } from './public/model.js';
 import { applyChanges } from './public/changes.js';
 
 const ID = /^[a-zA-Z0-9_-]{1,80}$/;
-const TYPES = new Set(['todo', 'markdown', 'note', 'link', 'file', 'image']);
+const TYPES = new Set(['todo', 'markdown', 'note', 'link', 'file', 'image', 'diagram']);
 const STATUSES = new Set(['active', 'inbox', 'waiting', 'done', 'archived']);
 export class AppError extends Error {
   constructor(message, status = 400) { super(message); this.status = status; }
@@ -34,6 +35,7 @@ export function validateState(state) {
     for (const node of task.nodes) {
       validId(node.id); if (nodes.has(node.id)) throw new AppError('卡片标识重复'); nodes.add(node.id);
       if (!TYPES.has(node.type) || !Number.isFinite(node.x) || !Number.isFinite(node.y) || !Number.isFinite(node.width) || node.width < 180 || node.width > 1500) throw new AppError('卡片格式无效');
+      if (node.type==='diagram' ? !diagramSchema.safeParse(node.diagram).success : node.diagram!==undefined) throw new AppError('绘图数据无效');
       text(node.title, 500); text(node.content ?? '');
       if (node.localFolder !== undefined && (node.type !== 'link' || typeof node.localFolder !== 'boolean')) throw new AppError('文件夹标记格式无效');
       if (node.folderPath !== undefined) {

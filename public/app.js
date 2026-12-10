@@ -1,5 +1,7 @@
 import { t, getLanguage, setLanguage, formatNumber, formatDate, translateSystemMessage, localizeStatic } from './i18n.js';
 import { localizedActivity } from './messages-app.js';
+import {emptyDiagram,diagramSVG} from './diagram.js';
+import {editDiagram} from './diagram-editor.js';
 import { icon } from './icons.js';
 import { markdown, escapeHTML as esc, safeURL } from './markdown.js';
 import { Canvas } from './canvas.js';
@@ -14,7 +16,7 @@ const $$ = selector => [...document.querySelectorAll(selector)];
 const uid = () => crypto.randomUUID();
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
 const modifier = isMac ? '⌘' : 'Ctrl';
-const TYPES = { todo:[t("待办清单"),'todo'], markdown:[t("Markdown 文档"),'markdown'], note:[t("便签"),'note'], image:[t("图片与截图"),'image'], file:[t("附件"),'file'], link:[t("链接"),'link'] };
+const TYPES = { diagram:[t("绘图"),'diagram'], todo:[t("待办清单"),'todo'], markdown:[t("Markdown 文档"),'markdown'], note:[t("便签"),'note'], image:[t("图片与截图"),'image'], file:[t("附件"),'file'], link:[t("链接"),'link'] };
 const cardType = node => node.type === 'file' && node.localFile ? [t("本地文件"),'file'] : node.type === 'link' && node.localFolder ? [t("本地文件夹"),'folder'] : TYPES[node.type];
 const referencedName = value => (value || '').trim().replace(/^"|"$/g,'').replaceAll('\\','/').split('/').at(-1);
 const fileButtons = node => '<div class="file-actions"><button class="file-open" data-file-open="' + node.id + '">' + icon('external') + (esc(t("打开文件")) + "</button><button data-file-reveal=\"") + node.id + '">' + icon('folder') + (esc(t("打开所在文件夹")) + "</button></div>");
@@ -124,7 +126,7 @@ function adoptState(next) {
   if(selected&&!activeNode()){selected=null;closeInspector();}
 }
 function canSyncRemote() {
-  if(!state||saving||dirty||uploading||canvas.interacting||connecting||composing||activePointers.size||$('#modal').open)return false;
+  if(!state||saving||dirty||uploading||canvas.interacting||connecting||composing||activePointers.size||document.querySelector('dialog[open]'))return false;
   if(document.body.classList.contains('resizing-inspector'))return false;
   if(document.activeElement?.closest('input,textarea,select,[contenteditable="true"]'))return false;
   if(window.getSelection()?.isCollapsed===false)return false;
@@ -226,7 +228,10 @@ function renderHeader() {
 function renderCard(node) {
   const type = cardType(node), task = activeTask();
   let body = '', footer = '', extra = '';
-  if (node.type === 'markdown') {
+  if (node.type === 'diagram') {
+    body = node.diagram.shapes.length ? diagramSVG(node.diagram,node.title,true,document.documentElement.dataset.theme==='dark') : '<p class="node-text-empty">'+esc(t("打开编辑器添加图形"))+'</p>';
+    footer = '<span>'+esc(t("绘图"))+'</span><button data-edit="'+node.id+'">'+icon('edit')+esc(t("编辑绘图"))+'</button>';
+  } else if (node.type === 'markdown') {
     body = '<div class="markdown">' + (node.content ? markdown(node.content) : ("<p class=\"node-text-empty\">" + esc(t("双击，开始写下你的内容…")) + "</p>")) + '</div>';
     footer = ("<span>" + esc(t("Markdown 文档")) + "</span><button data-edit=\"") + node.id + '">' + icon('edit') + (esc(t("编辑")) + "</button>");
   } else if (node.type === 'todo') {
@@ -389,6 +394,13 @@ function syncInspector() {
 function openEditor(id, tab) {
   const node = activeTask()?.nodes.find(n => n.id === id);
   if (!node) return;
+  if (node.type === 'diagram') {
+    selectNode(id);closeInspector();
+    editDiagram({node,download,onChange:(graph,title)=>{
+      node.diagram=graph;node.title=title;markChanged();refreshNode(id);
+    }});
+    return;
+  }
   selectNode(id); editorTab = tab || (node.type === 'markdown' && node.content?.trim() ? 'preview' : 'edit'); inspectorMode = 'node'; renderInspector();
 }
 function renderInspector() {
@@ -431,8 +443,9 @@ function refreshNode(id = selected) {
 }
 function addNode(type, position, overrides = {}, open = true) {
   const task = activeTask(); if (!task) { taskDialog(); return; }
-  const names = {todo:t("新的行动清单"),markdown:t("未命名文档"),note:t("一个新想法"),link:t("参考链接"),image:t("图片"),file:t("附件")};
+  const names = {diagram:t("未命名绘图"),todo:t("新的行动清单"),markdown:t("未命名文档"),note:t("一个新想法"),link:t("参考链接"),image:t("图片"),file:t("附件")};
   const node = {id:uid(),type,title:names[type],content:'',width:310,...(position || canvas.newPosition()),...overrides};
+  if (type === 'diagram') node.diagram=emptyDiagram();
   if (type === 'todo') node.items = [{id:uid(),text:t("写下第一步行动"),done:false}];
   if (type === 'note') { node.color ??= 'yellow'; node.width = 270; }
   task.nodes.push(node); activity('添加卡片「{title}」',task,{title:node.title}); markChanged();
@@ -870,7 +883,7 @@ $('#workspace').addEventListener('dragover',event=>{if(event.dataTransfer.types.
 $('#workspace').addEventListener('dragleave',event=>{if(event.dataTransfer.types.includes('Files')&&--dragDepth<=0){dragDepth=0;$('#drop-overlay').classList.add('hidden');}});
 $('#workspace').addEventListener('drop',event=>{event.preventDefault();dragDepth=0;$('#drop-overlay').classList.add('hidden');if(event.dataTransfer.files.length)uploadFiles([...event.dataTransfer.files],activeTask()?canvas.point(event.clientX,event.clientY):null);});
 document.addEventListener('paste',event=>{
-  if(settingsOpen || event.target.closest('input,textarea,[contenteditable="true"]'))return;
+  if(document.querySelector('.diagram-editor[open]') || settingsOpen || event.target.closest('input,textarea,[contenteditable="true"]'))return;
   const images=[...(event.clipboardData?.items||[])].filter(item=>item.kind==='file'&&item.type.startsWith('image/')).map(item=>item.getAsFile()).filter(Boolean);
   if(images.length){event.preventDefault();uploadFiles(images.map((file,i)=>new File([file],t("截图-")+new Date().toISOString().replace(/[:.]/g,'-')+'-'+(i+1)+'.png',{type:file.type})));}
 });

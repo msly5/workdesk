@@ -47,6 +47,7 @@ export function mergeStates(base, local, remote) {
   function merge(b,l,r,field) {
     if (equal(l,b)) return structuredClone(r);
     if (equal(r,b) || equal(l,r)) return structuredClone(l);
+    if (field.endsWith('.diagram')) throw new MergeConflict(field);
     if (field.endsWith('.updatedAt')) return [l,r].sort().at(-1);
     if (field === 'activeTaskId' || field.endsWith('.viewport')) return structuredClone(l);
     if ([b,l,r].every(Array.isArray) && [b,l,r].every(arr => arr.every(item => object(item) && typeof item.id === 'string'))) {

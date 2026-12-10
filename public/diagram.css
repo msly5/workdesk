@@ -1,0 +1,57 @@
+dialog.diagram-editor { width:min(1460px,96vw); max-width:96vw; height:90dvh; max-height:96dvh; padding:0; color:var(--ink); background:var(--panel,#fff); border:1px solid var(--line); border-radius:14px; }
+.diagram-editor[open] { display:flex; flex-direction:column; }
+.diagram-bar { display:flex; flex:none; align-items:center; gap:10px; min-height:58px; padding:10px 16px; border-bottom:1px solid var(--line); }
+.diagram-bar>.icon { color:var(--purple); }
+.diagram-editor input,.diagram-editor select,.diagram-editor textarea { background:var(--surface,#fff); color:var(--ink); border:1px solid var(--line); border-radius:6px; padding:5px 8px; font:inherit; }
+.diagram-bar .diagram-title { flex:1; min-width:56px; border-color:transparent; font-weight:600; }
+.diagram-bar .diagram-title:hover { border-color:var(--line); }
+.diagram-bar button:not(.primary) { padding:6px; border-radius:5px; }
+.diagram-bar button:hover:not(:disabled),.diagram-palette button:hover { background:var(--purple-pale); color:var(--purple); }
+.diagram-history { display:flex; border-right:1px solid var(--line); padding-right:8px; }
+.diagram-layout { display:grid; grid-template-columns:152px minmax(0,1fr) 178px; flex:1; min-height:0; }
+.diagram-library,.diagram-properties { padding:18px 14px; overflow:auto; }
+.diagram-layout h2 { margin:0 0 12px; font-size:14px; }
+.diagram-palette { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+.diagram-palette button { display:grid; justify-items:center; gap:6px; padding:8px 0; border-radius:6px; color:var(--ink); font-size:11px; cursor:grab; }
+.diagram-palette svg { width:38px; height:24px; color:var(--purple); }
+.diagram-center { display:flex; flex-direction:column; min-height:0; min-width:0; border-inline:1px solid var(--line); }
+.diagram-scroll { flex:1; overflow:auto; min-height:0; background:var(--canvas,#f5f6fb); }
+.diagram-page { display:block; width:100%; height:100%; touch-action:none; user-select:none; background-image:radial-gradient(var(--accent-line,#d7d8e3) 1px,transparent 1px); background-size:16px 16px; }
+.diagram-center footer { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:8px 12px; color:var(--muted); font-size:12px; border-top:1px solid var(--line); }
+.diagram-center footer label { white-space:nowrap; }
+.diagram-shape { cursor:move; }
+.diagram-port { fill:white; stroke:#7863cc; stroke-width:2; cursor:crosshair; opacity:0; }
+.diagram-shape:is(:hover,.is-selected) .diagram-port { opacity:1; }
+.diagram-grip { fill:white; stroke:#7863cc; stroke-width:2; cursor:nwse-resize; }
+.diagram-guide { stroke:#9178e6; stroke-width:2; stroke-dasharray:6 4; }
+.diagram-fields label { display:grid; gap:6px; font-size:12px; }
+.diagram-fields textarea { width:100%; resize:vertical; }
+.diagram-colors { display:flex; gap:5px; flex-wrap:wrap; padding:14px 0; }
+.diagram-colors[hidden] { display:none; }
+.diagram-colors button { border:2px solid; width:21px; height:21px; border-radius:50%; }
+.diagram-colors [aria-pressed=true] { outline:2px solid var(--ink); outline-offset:1px; }
+.diagram-delete { display:flex; gap:6px; align-items:center; padding:8px 0; color:var(--muted); }
+.diagram-hint { font-size:12px; color:var(--muted); }
+.node-diagram .node-body>svg { display:block; width:100%; height:155px; }
+.node-diagram .node-body { background:var(--surface-subtle,#f7f7fb); border-radius:6px; }
+.diagram-center [data-connection] { cursor:pointer; }
+@media(max-width:800px) {
+  .diagram-layout { grid-template-columns:100px minmax(0,1fr); grid-template-rows:minmax(0,1fr) auto; }
+  .diagram-library,.diagram-properties { padding:10px; }
+  .diagram-properties { grid-column:1/-1; border-top:1px solid var(--line); }
+  .diagram-properties h2,.diagram-properties .diagram-hint,.diagram-center footer>span { display:none; }
+  .diagram-fields:not([hidden]) { display:flex; align-items:center; gap:12px; }
+  .diagram-fields textarea { height:36px; }
+  .diagram-colors { max-width:80px; }
+  .diagram-bar { gap:3px; padding:8px; }
+}
+@media(max-width:520px) {
+  dialog.diagram-editor { max-width:100vw; width:100vw; height:98dvh; }
+  .diagram-layout { grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr) auto; }
+  .diagram-palette { grid-template-columns:repeat(6,1fr); }
+  .diagram-library h2 { display:none; }
+  .diagram-bar>.icon { display:none; }
+  .diagram-history { padding-right:2px; }
+  .diagram-palette svg { width:26px; }
+  .floating-tools { max-width:98vw; overflow-x:auto; }
+}

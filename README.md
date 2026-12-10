@@ -20,11 +20,19 @@ Screenshots show English mode with fictional sample content.
 
 *Dark mode keeps the canvas, cards and editor comfortable to read.*
 
+## Diagrams
+
+Choose **Diagram** in the task toolbar. Click a shape in the library or drag it onto the page. Drag the round handle on a shape to another shape to connect them. Move a shape to reroute its connectors, or drag its corner to resize it. Select a shape or connector to edit its text in **Properties**. The card saves your changes automatically.
+
+![Workdesk diagram editor showing a release review with a decision and a feedback loop](docs/screenshots/diagram-editor.jpg)
+
+Use the export menu for SVG or an editable `.drawio` file. The MCP tools `create_card` and `update_card` accept a `diagram` object containing `shapes` and `connections`. Read the current card before replacing its drawing.
+
 ## Features
 
 - **A canvas for each task:** track goals, next actions, status and activity; search, archive and restore tasks; switch between canvas and list views.
 - **Collapsible task groups:** create and rename groups, move tasks between them, and remember collapsed groups in this browser. Search expands matching results; removing a group keeps its tasks under Ungrouped.
-- **Six card types:** to-do lists, Markdown documents, notes, links, images and files. Link cards can also reference local folders; file cards can reference original local files.
+- **Seven card types:** to-do lists, Markdown documents, notes, links, images, files and diagrams. Link cards can also reference local folders; file cards can reference original local files.
 - **Direct manipulation:** drag cards, pan and zoom the canvas, and connect cards with labeled relationships. Resize the right-hand inspector by dragging its left edge; its width is remembered in the browser.
 - **Markdown editing and preview:** headings, lists, bold text, quotes, fenced code, links and tables, including column alignment and horizontal scrolling. Download documents as `.md` files.
 - **Materials alongside your work:** drag in files, paste screenshots, and open or reveal files through Windows Explorer or macOS Finder.

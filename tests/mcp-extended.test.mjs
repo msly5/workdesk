@@ -172,3 +172,22 @@ test('HTTP 与 stdio 的附件图片内容、工具和批量操作一致',async 
   assert.deepEqual(await bridge.readResource({uri:'workdesk://tasks/pages/0/1'}),httpPage);
   await bridge.close();
 });
+
+test('diagram cards round-trip through MCP, reject invalid endpoints and preserve concurrent edits',async t=>{
+  const {raw,call,task_id,url}=await fixture(t);
+  const shape={id:'a',kind:'process',x:50,y:50,w:144,h:72,color:'blue',label:'Input & review'};
+  const diagram={shapes:[shape,{...shape,id:'b',x:300,kind:'decision'}],connections:[{id:'c',source:'a',target:'b',from:'right',to:'left',label:'Ready?'}]};
+  const {card}=await call('create_card',{task_id,type:'diagram',title:'Review',diagram});
+  const base=await (await fetch(url+'/api/state')).json();
+  assert.deepEqual((await call('get_card',{task_id,card_id:card.id})).card.diagram,diagram);
+  const changed=structuredClone(diagram);changed.shapes[0].label='Updated';
+  await call('update_card',{task_id,card_id:card.id,diagram:changed});
+  const local=structuredClone(base);
+  local.tasks.find(t=>t.id===task_id).nodes.find(n=>n.id===card.id).diagram.shapes.pop();
+  const {createChanges}=await import('../public/changes.js');
+  const stale=await fetch(url+'/api/state',{method:'PATCH',body:JSON.stringify({changes:createChanges(base,local)})});
+  assert.equal(stale.status,409);
+  const invalid={...diagram,connections:[{...diagram.connections[0],target:'missing'}]};
+  assert.equal((await raw('update_card',{task_id,card_id:card.id,diagram:invalid})).isError,true);
+  assert.deepEqual((await call('get_card',{task_id,card_id:card.id})).card.diagram,changed);
+});

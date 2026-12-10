@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { open } from 'node:fs/promises';
 import { isUtf8 } from 'node:buffer';
 import { z } from 'zod';
+import {diagramSchema} from './diagram-schema.mjs';
+import {emptyDiagram} from './public/diagram.js';
 import { AppError } from './storage.mjs';
 
 const id = label => z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/).describe(label);
@@ -9,10 +11,11 @@ const taskId = {task_id:id('任务 ID；先用 list_tasks 查询')};
 const cardId = {...taskId,card_id:id('卡片 ID；先用 get_task 或 list_cards 查询')};
 const expected = {expected_revision:z.number().int().nonnegative().optional().describe('可选：要求当前版本与读取结果一致；过期时拒绝写入，请重新读取')};
 const status = z.enum(['active','inbox','waiting','done','archived']);
-const type = z.enum(['markdown','todo','note','link','file','image']);
+const type = z.enum(['markdown','todo','note','link','file','image','diagram']);
 const text = max => z.string().max(max);
 const pagination = {offset:z.number().int().min(0).default(0).describe('分页起点'),limit:z.number().int().min(1).max(100).default(50).describe('每页条数，最多 100')};
 const cardFields = {
+  diagram:diagramSchema.optional().describe('完整流程图。包含 shapes 和 connections 两个数组，仅 diagram 卡片使用。修改前读取最新图。'),
   title:text(500).min(1).optional().describe('卡片标题；仅更新时可省略'),
   content:text(200000).optional().describe('完整 Markdown 正文、便签内容或附件备注；省略则不修改'),
   url:z.string().max(5000).refine(value=>value==='' || /^https?:\/\//i.test(value),'链接只支持 http:// 或 https://').optional().describe('链接地址；仅 link 卡片可用'),
@@ -152,6 +155,10 @@ async function readAttachment(store,args,revision) {
   } finally {await file.close();}
 }
 function applyCardFields(card,args,files,taskId) {
+  if (args.diagram!==undefined) {
+    if (card.type!=='diagram') throw new AppError('绘图数据无效');
+    card.diagram=args.diagram;
+  }
   if (args.items !== undefined && card.type !== 'todo') throw new AppError('items 仅适用于待办卡片。');
   if (args.url !== undefined && card.type !== 'link') throw new AppError('url 仅适用于链接卡片。');
   if (args.folder_path !== undefined && card.type !== 'link') throw new AppError('folder_path 仅适用于链接卡片。');
@@ -184,6 +191,7 @@ function newCard(task,args,files) {
   // Keep a generous footprint for variable-height documents and todo lists.
   while (task.nodes.some(n=>x<n.x+n.width+35 && x+310+35>n.x && y<n.y+440 && y+440>n.y)) {x+=360;if(x>800){x=50;y+=440;}}
   const card={id:randomUUID(),type:args.type,title:args.title,content:'',x,y,width:args.type==='note'?270:310};
+  if (card.type==='diagram') card.diagram=emptyDiagram();
   if (card.type==='todo') card.items=[];
   if (card.type==='note') card.color='yellow';
   applyCardFields(card,args,files,task.id);

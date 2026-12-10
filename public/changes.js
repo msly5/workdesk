@@ -136,7 +136,7 @@ export function createChanges(base, local) {
   }
   function diff(before, after, path, hadBefore = true, hasAfter = true) {
     if (hadBefore === hasAfter && equal(before, after)) return;
-    if (!hadBefore || !hasAfter || taskField(path, 'viewport')) return set(path, before, after, hadBefore, hasAfter);
+    if (!hadBefore || !hasAfter || taskField(path, 'viewport') || path.at(-1)==='diagram') return set(path, before, after, hadBefore, hasAfter);
     if (object(before) && object(after)) {
       for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) diff(before[key], after[key], [...path, key], own(before, key), own(after, key));
     } else if (idArray(before) && idArray(after)) {
