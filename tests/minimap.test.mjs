@@ -117,6 +117,16 @@ test('取消、失焦及切换任务释放捕获，不会修改新任务',t=>{
   assert.equal(f.root.classList.contains('hidden'),true);
 });
 
+test('小地图自动避让完整可见的画布，手动展开后切换任务仍保留选择',t=>{
+  const f=fixture(t);
+  const smallTask=()=>({nodes:[f.task.nodes[0]],edges:[],viewport:{x:0,y:0,zoom:1}});
+  f.switchTask(smallTask());f.map.update();f.flush();
+  assert.equal(f.toggle.getAttribute('aria-expanded'),'false');
+  f.toggle.emit('click');f.flush();
+  f.switchTask(smallTask());f.map.update();f.flush();
+  assert.equal(f.toggle.getAttribute('aria-expanded'),'true');
+});
+
 test('列表/空任务不显示小地图，折叠与中英文标签正确，方向键只移动视口',t=>{
   const f=fixture(t);
   f.toggle.emit('click');f.flush();assert.equal(f.root.classList.contains('minimap-collapsed'),true);assert.equal(f.toggle.getAttribute('aria-expanded'),'false');assert.equal(f.toggle.title,'Expand minimap');

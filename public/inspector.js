@@ -23,7 +23,7 @@ export function initInspectorResize() {
     const stored = Number(localStorage.getItem(STORAGE_KEY));
     if (stored > 0) preferred = stored;
   } catch { /* The panel still works when browser storage is unavailable. */ }
-  const bounds = () => inspectorBounds(innerWidth, parseFloat(getComputedStyle(root).getPropertyValue('--sidebar')) || 0);
+  const bounds = () => inspectorBounds(innerWidth, document.querySelector('#sidebar').offsetWidth);
   const apply = () => {
     const limits = bounds();
     const width = innerWidth <= 600 ? limits.max : clampInspectorWidth(preferred, limits);
@@ -68,4 +68,5 @@ export function initInspectorResize() {
   });
   handle.addEventListener('dblclick', () => { preferred = DEFAULT_WIDTH; apply(); remember(); });
   apply();
+  return apply;
 }

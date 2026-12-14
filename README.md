@@ -29,6 +29,7 @@ Choose **Diagram** in the task toolbar. Start with a sequential flow, a decision
 - In **Properties**, choose a theme or set an individual shape’s fill, border and text. Connectors support straight, orthogonal and curved paths, with separate start and end markers.
 - Drag a shape past any edge to expand the canvas in that direction, or drop a new shape outside the page. Open **Properties → Canvas size** to enter an exact width and height, up to 32,768 px per side. Resizing is saved with the diagram and can be undone.
 - Drag the background to pan. Hold Space and drag, or drag with the middle mouse button, to pan from a shape. Two-finger scrolling pans the view. Use ⌘/Ctrl + scroll to zoom around the pointer. **Fit to window** recenters the page.
+- **Focus mode** hides both side panels. Press **Esc** to bring them back. Press **F** to zoom to the selected shapes, or to the whole drawing if nothing is selected. **Shift+F** always fits the whole drawing.
 - Shift-drag the background, turn on **Box select**, or Shift-click individual shapes to select them for moving, alignment or distribution. Use ⌘D on Mac or Ctrl+D on Windows to duplicate the selection and its internal connectors.
 - To style the task card itself, open its **⋯** menu and choose **Card appearance**. Apply an outline, a colored edge or a tinted background to any card type.
 
@@ -81,6 +82,10 @@ The macOS launcher only reuses the service recorded for this project directory. 
 ## Using the workspace
 
 Create a task in the left sidebar and add cards from the bottom toolbar. Double-click a card to open its inspector. Drag a card's right-side connection handle onto another card and release to link them. A preview line follows the pointer and highlights the target; release over empty space or press Esc to cancel. Click a line to edit its label or remove it. To-dos can be checked directly on the canvas.
+
+Press **/** to search the current task filter. Use **↑ / ↓** and **Enter** to jump to a matching task or card. Results include text in diagrams, checklists, notes and documents, plus file names, local paths and URLs. **Esc** clears the query while searching. Your groups return to their previous expanded or collapsed state.
+
+The top-left panel button toggles the sidebar. Workdesk remembers your sidebar and minimap choices in this browser. When you first open a task, the minimap starts collapsed if the cards already fit or the workspace is narrow.
 
 Drag empty canvas space to pan, scroll to move, and use **Ctrl+scroll** to zoom; macOS also supports **Cmd+scroll**. The minimap in the upper-right corner shows all cards, connections and the current viewport. Click it to jump to an area, or drag the viewport frame to pan. Focus it and use the arrow keys for keyboard navigation. You can collapse it with the header button. Use the fit-content button to bring cards into view. **Ctrl+S / Cmd+S** saves immediately, and **Ctrl+V / Cmd+V** pastes a screenshot when you are not editing a text field.
 

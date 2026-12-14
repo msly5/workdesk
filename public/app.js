@@ -7,7 +7,7 @@ import { markdown, escapeHTML as esc, safeURL } from './markdown.js';
 import { Canvas } from './canvas.js';
 import { Minimap } from './minimap.js';
 import { initInspectorResize } from './inspector.js';
-import { restoreCard, mergeStates, updateInPlace, applyFormChanges } from './model.js';
+import { searchTasks, restoreCard, mergeStates, updateInPlace, applyFormChanges } from './model.js';
 import { createChanges } from './changes.js';
 import { CONTENT_LIMIT, contentLengthState, insertionExcess, readRemoteUpdate } from './editor-state.js';
 
@@ -39,7 +39,7 @@ function navigateSettings(open) {
   location.hash = open ? '/settings' : '/';
   settingsOpen = open;
   cancelConnection(); selectNode(null); closeInspector(); closePopover();
-  $('#sidebar').classList.remove('open');
+  closeDrawer();
   renderWorkspace();
   if (open) $('#settings-title').focus();
 }
@@ -55,7 +55,7 @@ const cardCount = count => t(count===1?'1 张卡片':'{count} 张卡片',{count:
 
 localizeStatic();
 $$('[data-icon]').forEach(el => { el.innerHTML = icon(el.dataset.icon); });
-initInspectorResize();
+const resizeInspector = initInspectorResize();
 $('#canvas-hint').innerHTML = (esc(t("拖动空白处平移")) + "<span>·</span>" + esc(t("双击卡片编辑")) + "<span>·</span>") + modifier + t(" + 滚轮缩放");
 
 async function request(url, options = {}) {
@@ -178,20 +178,29 @@ function fileSize(size) {
   return size >= 1024 * 1024 ? formatNumber(size / (1024 * 1024),{minimumFractionDigits:1,maximumFractionDigits:1}) + ' MB' : formatNumber(Math.max(1, Math.round(size / 1024))) + ' KB';
 }
 function taskMatches(task) {
-  const matchesFilter = filter === 'all' ? task.status !== 'archived' : filter === 'active' ? ['active','waiting','inbox'].includes(task.status) : task.status === filter;
-  const search = $('#task-search').value.trim().toLowerCase();
-  const haystack = [task.title,task.tag,task.goal,state.groups?.find(group=>group.id===task.groupId)?.name,...task.nodes.map(n => n.title + ' ' + (n.content || '') + ' ' + (n.items || []).map(i => i.text).join(' '))].join(' ').toLowerCase();
-  return matchesFilter && (!search || haystack.includes(search));
+  return filter === 'all' ? task.status !== 'archived' : filter === 'active' ? ['active','waiting','inbox'].includes(task.status) : task.status === filter;
+}
+function cardResult(task, {node, before, match, after}) {
+  const [type, glyph] = cardType(node);
+  const title = node.title || type;
+  return '<button class="card-result" data-task="'+task.id+'" data-result data-card="'+node.id+'" title="'+esc(title)+'">'+icon(glyph)+
+    '<span><strong>'+esc(title)+'</strong><small>'+esc(before)+'<mark>'+esc(match)+'</mark>'+esc(after)+'</small></span></button>';
 }
 function renderSidebar() {
   if (!state) return;
   const scroll = $('#task-list').scrollTop;
-  const tasks = state.tasks.filter(taskMatches);
-  const searching = Boolean($('#task-search').value.trim());
-  const taskEntry = task => '<button class="task-entry' + (!settingsOpen && state.activeTaskId === task.id ? ' selected' : '') + '" data-task="' + task.id + '">' +
-    '<span class="task-symbol">' + icon(task.icon || 'layers') + '</span><span class="task-entry-text"><span class="task-entry-title">' + esc(task.title) +
-    '</span><span class="task-entry-meta ' + task.status + '"><span class="status-dot"></span>' + esc(task.tag || STATUS[task.status]) + '<span>·</span>' + esc(cardCount(task.nodes.length)) + '</span></span></button>';
+  const focused = document.activeElement.closest('#task-list [data-result]')?.dataset;
   const groups = [...(state.groups || []), {id:':ungrouped', name:t("未分组")}];
+  const query = $('#task-search').value.trim();
+  const searching = Boolean(query);
+  $('#clear-search').hidden = !$('#task-search').value;
+  const filtered = state.tasks.filter(taskMatches);
+  const matches = searchTasks(filtered, groups, query);
+  const tasks = searching ? filtered.filter(task => matches.has(task.id)) : filtered;
+  const taskEntry = task => '<button class="task-entry' + (!settingsOpen && state.activeTaskId === task.id ? ' selected' : '') + '" data-task="' + task.id + '" title="'+esc(task.title)+'"'+ (matches.get(task.id)?.direct ? ' data-result' : '') +'>' +
+    '<span class="task-symbol">' + icon(task.icon || 'layers') + '</span><span class="task-entry-text"><span class="task-entry-title">' + esc(task.title) +
+    '</span><span class="task-entry-meta ' + task.status + '"><span class="status-dot"></span><span class="entry-tag">' + esc(task.tag || STATUS[task.status]) + '</span><span>·</span>' + esc(cardCount(task.nodes.length)) + '</span></span></button>' +
+    (matches.get(task.id)?.cards.map(hit => cardResult(task, hit)).join('') || '');
   $('#task-list').innerHTML = groups.map(group => {
     const members = tasks.filter(task => (task.groupId || ':ungrouped') === group.id);
     if (searching && !members.length) return '';
@@ -201,6 +210,10 @@ function renderSidebar() {
       '<div id="group-items-'+group.id+'"'+(expanded?'':' hidden')+'>'+members.map(taskEntry).join('')+(members.length?'':'<div class="group-empty">'+esc(t("暂无任务"))+'</div>')+'</div></section>';
   }).join('') + (searching && !tasks.length ? '<div class="no-results">'+esc(t("没有找到匹配的内容"))+'</div>' : '');
   $('#task-list').scrollTop = scroll;
+  if (focused) {
+    const button = $$('#task-list [data-result]').find(el => el.dataset.task === focused.task && el.dataset.card === focused.card);
+    button?.focus({preventScroll:true});
+  }
   $$('[data-filter]').forEach(el => {
     const f = el.dataset.filter; el.classList.toggle('active', f === filter);
     const count = f === 'all' ? state.tasks.filter(t => t.status !== 'archived').length : f === 'active' ? state.tasks.filter(t => ['active','waiting','inbox'].includes(t.status)).length : state.tasks.filter(t => t.status === f).length;
@@ -223,7 +236,6 @@ function renderHeader() {
   $('#task-status').className = 'status-pill ' + task.status;
   $('#task-status').innerHTML = '<span></span>' + STATUS[task.status];
   $('#empty-state').classList.toggle('hidden', task.nodes.length > 0);
-  $('#canvas-caption').textContent = task.status === 'done' ? t("让每一份完成，都留下值得复用的经验") : t("每一个想法，都有自己的位置");
 }
 function renderCard(node) {
   const type = cardType(node), task = activeTask();
@@ -283,6 +295,7 @@ function renderList() {
   $('#list-surface').innerHTML = task ? '<div class="list-heading"><span>'+esc(t('全部卡片'))+'</span><span>'+esc(cardCount(task.nodes.length))+' · '+esc(t('双击卡片编辑'))+'</span></div><div class="list-grid">'+task.nodes.map(renderCard).join('')+'</div>' : '';
 }
 function renderWorkspace() {
+  const focusedCard = document.activeElement.matches('.node') ? document.activeElement.dataset.id : null;
   $('#settings-page').classList.toggle('hidden', !settingsOpen);
   $('#workspace').classList.toggle('hidden', settingsOpen);
   $('#open-settings').classList.toggle('active', settingsOpen);
@@ -293,6 +306,27 @@ function renderWorkspace() {
   if (settingsOpen) return;
   canvas.render();
   if (view === 'list') renderList();
+  if (focusedCard && focusedCard === selected) currentCard()?.focus({preventScroll:true});
+}
+function currentCard() {
+  return $(view === 'list' ? '#list-surface .node.selected' : '#nodes .node.selected');
+}
+function revealSelection({focus=false}={}) {
+  const card = currentCard();
+  if (!card || !activeNode()) return;
+  if (view === 'list') card.scrollIntoView({block:'center', behavior:'instant'});
+  else {
+    const rect = card.getBoundingClientRect(), surface = canvas.el.getBoundingClientRect();
+    const bottom = Math.min($('.floating-tools').getBoundingClientRect().top, $('.zoom-toolbar').getBoundingClientRect().top);
+    if (focus || rect.left < surface.left || rect.right > surface.right || rect.top < surface.top || rect.bottom > bottom)
+      canvas.fit([activeNode()]);
+  }
+  if (focus) card.focus({preventScroll:true});
+  card.classList.add('found');
+}
+function animateIn(element) {
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
+    element.animate([{opacity:.45, translate:'0 4px'}, {opacity:1, translate:'0 0'}], {duration:155, easing:'ease-out'});
 }
 function selectNode(id) {
   if (id !== selected && inspectorMode === 'node') closeInspector();
@@ -300,13 +334,19 @@ function selectNode(id) {
   $$('#list-surface .node').forEach(el => el.classList.toggle('selected', el.dataset.id === id));
 }
 function selectTask(id) {
-  if (!state.tasks.some(t => t.id === id)) return;
+  const next = state.tasks.find(task => task.id === id);
+  if (!next) return;
+  const changed = id !== state.activeTaskId;
   if (settingsOpen) { settingsOpen = false; location.hash = '/'; }
-  expandGroup(state.tasks.find(task=>task.id===id).groupId);
+  if (!$('#task-search').value.trim()) expandGroup(next.groupId);
   state.activeTaskId = id; selected = null; cancelConnection(); closeInspector(); closePopover();
-  $('#sidebar').classList.remove('open'); renderWorkspace(); markChanged();
+  closeDrawer(); renderWorkspace();
+  if (changed) markChanged(false);
+  if (view === 'list') $('#list-surface').scrollTop = 0;
+  animateIn(view === 'list' ? $('#list-surface') : $('#canvas'));
 }
 function setView(mode) {
+  if (mode === view) return;
   canvas.minimap.endDrag();
   view = mode;
   $('#canvas-view').classList.toggle('active', mode === 'canvas');
@@ -314,10 +354,11 @@ function setView(mode) {
   $('#list-surface').classList.toggle('hidden', mode !== 'list');
   $('#canvas').classList.toggle('hidden', mode !== 'canvas');
   $('.zoom-toolbar').classList.toggle('hidden', mode !== 'canvas');
-  $('#canvas-caption').parentElement.classList.toggle('hidden', mode !== 'canvas');
   $('#canvas-hint').classList.toggle('hidden', mode !== 'canvas');
   cancelConnection(); if (mode === 'list') renderList();
+  if (selected) revealSelection();
   canvas.minimap.update();
+  animateIn(mode === 'list' ? $('#list-surface') : $('#canvas'));
 }
 function closeInspector() {
   finishComposition();
@@ -554,6 +595,7 @@ function showModal(title, body, footer, options = {}) {
   const dialog = $('#modal'); dialog.className = options.className || '';
   $('#modal-content').innerHTML = '<div class="modal-header"><h2>' + esc(title) + ("</h2><button type=\"button\" class=\"icon-button\" data-close-modal aria-label=\"" + esc(t("关闭")) + "\">") + icon('close') + '</button></div><div class="modal-body">' + body + '</div><div class="modal-footer">' + footer + '</div>';
   if (!dialog.open) dialog.showModal();
+  dialog.scrollTop = 0;
   requestAnimationFrame(() => options.focus ? $(options.focus)?.focus() : null);
 }
 function groupOptions(selectedId) {
@@ -731,9 +773,10 @@ function connectAI() {
   $('#download-mcp-config').onclick=()=>download('workdesk-mcp.json',config);
 }
 function help() {
-  showModal(t("让工作，慢慢有序"),("<p class=\"modal-subtitle\">" + esc(t("每个任务都有自己的画布，所有内容保存在本机。")) + "</p>") + [
-    [t("新建任务"),'N'],[t("搜索任务或卡片"),'/'],[t("添加卡片"),t("底部工具栏")],[t("编辑卡片"),t("双击卡片")],[t("移动卡片"),t("拖动卡片")],[t("移动画布"),t("拖动空白处 / 中键拖动 / 滚轮")],[t("缩放画布"),modifier + t(" + 滚轮 / 触控板捏合")],[t("建立关联"),t("拖动卡片右侧圆点到目标卡片")],[t("小地图"),t("点击跳转，拖动视口框或使用方向键移动画布")],[t("粘贴截图"),modifier + ' + V'],[t("取消选择或连线"),'Esc'],[t("保存当前更改"),modifier + ' + S'],[t("调整右侧栏"),t("拖动左边缘；双击恢复宽度")]
-  ].map(([name,key])=>'<div class="help-row"><strong>'+name+'</strong><kbd>'+key+'</kbd></div>').join('')+("<p class=\"help-note\">" + esc(t("文件也可以直接拖到画布里，单个附件最大 25 MB。")) + "<br>" + esc(t("左下角菜单可打开数据文件夹、导出包含附件的备份。")) + "<br>" + esc(t("首版用于手动组织工作，连线表示关联关系。")) + "</p>"),("<button class=\"primary\" data-close-modal>" + esc(t("开始整理")) + "</button>"));
+  showModal(t("使用帮助"),("<p class=\"modal-subtitle\">" + esc(t("每个任务都有自己的画布，所有内容保存在本机。")) + "</p>") + [
+    [t("新建任务"),'N'],[t("搜索任务或卡片"),'/'],[t("选择并打开搜索结果"),'↑ ↓ · Enter'],
+    [t("绘图中聚焦选区或全部图形"),'F · Shift + F'],[t("退出专注模式"),'Esc'],[t("添加卡片"),t("底部工具栏")],[t("编辑卡片"),t("双击卡片")],[t("移动卡片"),t("拖动卡片")],[t("移动画布"),t("拖动空白处 / 中键拖动 / 滚轮")],[t("缩放画布"),modifier + t(" + 滚轮 / 触控板捏合")],[t("建立关联"),t("拖动卡片右侧圆点到目标卡片")],[t("小地图"),t("点击跳转，拖动视口框或使用方向键移动画布")],[t("粘贴截图"),modifier + ' + V'],[t("取消选择或连线"),'Esc'],[t("保存当前更改"),modifier + ' + S'],[t("调整右侧栏"),t("拖动左边缘；双击恢复宽度")]
+  ].map(([name,key])=>'<div class="help-row"><strong>'+name+'</strong><kbd>'+key+'</kbd></div>').join('')+("<p class=\"help-note\">" + esc(t("文件也可以直接拖到画布里，单个附件最大 25 MB。")) + "<br>" + esc(t("左下角菜单可打开数据文件夹、导出包含附件的备份。")) + "</p>"),("<button class=\"primary\" data-close-modal>" + esc(t("开始整理")) + "</button>"));
 }
 function showHistory() {
   if (inspectorMode === 'history' && !$('#inspector').classList.contains('hidden')) return closeInspector();
@@ -778,18 +821,80 @@ $('#task-list').addEventListener('click', event => {
     const id=toggle.dataset.toggleGroup;
     const collapsed=$('#task-search').value.trim() ? searchCollapsedGroups : collapsedGroups;
     if (collapsed.has(id)) collapsed.delete(id); else collapsed.add(id);
-    rememberGroups(); renderSidebar();
-    $('#task-list').querySelector('[data-toggle-group="'+id+'"]')?.focus();
+    if (collapsed === collapsedGroups) rememberGroups();
+    const items = document.getElementById(toggle.getAttribute('aria-controls'));
+    items.hidden = collapsed.has(id);
+    toggle.setAttribute('aria-expanded', String(!items.hidden));
+    if (!items.hidden) animateIn(items);
   } else if (menu) groupMenu(menu,menu.dataset.groupMenu);
-  else if (entry) selectTask(entry.dataset.task);
+  else if (entry) {
+    selectTask(entry.dataset.task);
+    if (!entry.dataset.card) return;
+    selectNode(entry.dataset.card);
+    revealSelection({focus:true});
+  }
 });
 $('#new-group').onclick=()=>groupDialog();
 $('#open-settings').onclick=()=>navigateSettings(true);
 $('#back-to-workspace').onclick=()=>navigateSettings(false);
-$('#task-search').addEventListener('input',()=>{searchCollapsedGroups.clear();renderSidebar();});
-$$('[data-filter]').forEach(button=>button.onclick=()=>{filter=button.dataset.filter;renderSidebar();});
+const searchBox = $('#task-search');
+function refreshSearch() {
+  searchCollapsedGroups.clear();
+  $('#task-list').scrollTop = 0;
+  renderSidebar();
+}
+searchBox.addEventListener('input', refreshSearch);
+$('#clear-search').onclick = () => { searchBox.value = ''; refreshSearch(); searchBox.focus(); };
+$('#sidebar').addEventListener('keydown', event => {
+  if (event.isComposing || event.keyCode === 229 || !searchBox.value) return;
+  const fromInput = event.target === searchBox;
+  if (!fromInput && !event.target.matches('[data-result],#clear-search')) return;
+  if (event.key === 'Escape') {
+    event.preventDefault(); $('#clear-search').click(); return;
+  }
+  if (!['ArrowDown','ArrowUp','Enter'].includes(event.key)) return;
+  const results = $$('#task-list [data-result]').filter(button => !button.closest('[hidden]'));
+  if (event.key === 'Enter') {
+    if (fromInput) { event.preventDefault(); results[0]?.click(); }
+    return;
+  }
+  event.preventDefault();
+  const index = results.indexOf(event.target);
+  const next = event.key === 'ArrowDown' ? index + 1 : index < 0 ? results.length - 1 : index - 1;
+  (results[next] || searchBox).focus();
+});
+$$('[data-filter]').forEach(button=>button.onclick=()=>{filter=button.dataset.filter;refreshSearch();});
 $('#new-task').onclick = $('#new-task-small').onclick = () => taskDialog();
-$('#mobile-menu').onclick = () => $('#sidebar').classList.toggle('open');
+const narrow = matchMedia('(max-width:600px)');
+let sidebarShown = true;
+try { sidebarShown = localStorage.getItem('workdesk.sidebar') !== 'hidden'; } catch { /* Optional preference. */ }
+function setSidebar(open) {
+  const drawer = narrow.matches;
+  if (!drawer && sidebarShown !== open) {
+    sidebarShown = open;
+    try { localStorage.setItem('workdesk.sidebar', open ? 'visible' : 'hidden'); } catch { /* Optional preference. */ }
+  }
+  $('#sidebar').classList.toggle('open', drawer && open);
+  $('#sidebar').inert = !open;
+  $('.main').inert = drawer && open;
+  $('#inspector').inert = drawer && open;
+  $('#sidebar-backdrop').hidden = !drawer || !open;
+  document.body.classList.toggle('sidebar-hidden', !drawer && !open);
+  resizeInspector();
+  const button = $('#mobile-menu');
+  button.setAttribute('aria-expanded', String(open));
+  button.title = t(open ? '收起任务列表' : '打开任务列表');
+  button.setAttribute('aria-label', button.title);
+}
+function closeDrawer() { if (narrow.matches) setSidebar(false); }
+function resetSidebar() { setSidebar(!narrow.matches && sidebarShown); }
+resetSidebar();
+narrow.addEventListener('change', resetSidebar);
+$('#mobile-menu').onclick = () => {
+  setSidebar($('#sidebar').inert);
+  if (narrow.matches) $('#new-task').focus({preventScroll:true});
+};
+$('#sidebar-backdrop').onclick = () => { closeDrawer(); $('#mobile-menu').focus(); };
 $('#edit-task').onclick = () => taskDialog(activeTask());
 $('#task-title').ondblclick = () => taskDialog(activeTask());
 $('#next-action').onclick = editNextAction;
@@ -826,7 +931,6 @@ $('#modal').addEventListener('click',event=>{if(event.target.closest('[data-clos
 document.addEventListener('pointerdown',event=>{
   activePointers.add(event.pointerId);
   if (!event.target.closest('#popover,#task-menu,#task-status,#workspace-menu,[data-node-menu],[data-group-menu]')) closePopover();
-  if(innerWidth<=600 && $('#sidebar').classList.contains('open') && !event.target.closest('#sidebar,#mobile-menu'))$('#sidebar').classList.remove('open');
 });
 for(const type of ['pointerup','pointercancel'])window.addEventListener(type,event=>activePointers.delete(event.pointerId));
 window.addEventListener('blur',()=>activePointers.clear());
@@ -850,14 +954,24 @@ document.addEventListener('click',event=>{
   if (find('.edge-group')) return edgeDialog(find('.edge-group').dataset.edge);
   if (find('[data-toggle]') && card) {
     const node=activeTask().nodes.find(n=>n.id===card.dataset.id), item=node.items.find(i=>i.id===find('[data-toggle]').dataset.toggle);
+    const previous = card.querySelector('.progress-fill').style.width;
     item.done=!item.done;activity(item.done?'完成待办「{title}」':'重新打开待办「{title}」',activeTask(),{title:item.text});markChanged();refreshNode(node.id);
+    const surface = view === 'list' ? $('#list-surface') : $('#nodes');
+    const updated = surface.querySelector('[data-id="'+node.id+'"]');
+    const checkbox = updated.querySelector('[data-toggle="'+item.id+'"]');
+    if (!event.detail) checkbox?.focus({preventScroll:true});
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      const progress = updated.querySelector('.progress-fill');
+      progress.animate([{width:previous},{width:progress.style.width}], {duration:220,easing:'ease-out'});
+      if (item.done) checkbox?.animate([{scale:.8},{scale:1.16},{scale:1}], {duration:210});
+    }
     if(inspectorMode==='node' && selected===node.id)renderInspector();return;
   }
   if (find('#close-inspector')) return closeInspector();
   if (find('#delete-node')) return deleteNode(selected);
   if (find('#connect-from-editor')) return startConnection(selected);
   if (find('[data-editor-tab]')) {editorTab=find('[data-editor-tab]').dataset.editorTab;renderInspector();return;}
-  if (find('[data-color]')) {activeNode().color=find('[data-color]').dataset.color;markChanged();refreshNode();renderInspector();return;}
+  if (find('#inspector [data-color]')) {activeNode().color=find('[data-color]').dataset.color;markChanged();refreshNode();renderInspector();return;}
   if (find('[data-editor-toggle]')) {
     const item=activeNode().items.find(i=>i.id===find('[data-editor-toggle]').dataset.editorToggle);item.done=!item.done;markChanged();refreshNode();renderInspector();return;
   }
@@ -916,16 +1030,21 @@ document.addEventListener('paste',event=>{
   if(images.length){event.preventDefault();uploadFiles(images.map((file,i)=>new File([file],t("截图-")+new Date().toISOString().replace(/[:.]/g,'-')+'-'+(i+1)+'.png',{type:file.type})));}
 });
 document.addEventListener('keydown',event=>{
-  if (event.isComposing || event.keyCode === 229) return;
+  if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return;
   const editing=event.target.closest('input,textarea,select,[contenteditable="true"]');
   if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='s'){event.preventDefault();flushSave().then(()=>toast(t("已保存到本机"))).catch(()=>{});return;}
+  if(event.target.closest('dialog'))return;
+  if(event.key==='Escape' && $('#sidebar').classList.contains('open')){closeDrawer();$('#mobile-menu').focus();return;}
   if(event.key==='Escape'){cancelConnection();closePopover();if(!$('#modal').open)closeInspector();selectNode(null);return;}
   if((event.key==='Enter' || event.key===' ') && event.target.matches('[data-connect]')){event.preventDefault();startConnection(event.target.dataset.connect);return;}
   if(event.key==='Enter' && connecting && event.target.matches('.node')){event.preventDefault();finishConnection(event.target.dataset.id);return;}
   if(editing||$('#modal').open)return;
+  if(event.key==='/' && !event.ctrlKey && !event.metaKey){
+    event.preventDefault(); setSidebar(true); $('#task-search').select(); return;
+  }
   if(settingsOpen)return;
   if(event.key.toLowerCase()==='n'&&!event.ctrlKey&&!event.metaKey){event.preventDefault();taskDialog();}
-  else if(event.key==='/'){event.preventDefault();$('#task-search').focus();}
+  else if($('#sidebar').classList.contains('open') || event.target.closest('button,a,[role=separator]'))return;
   else if(event.key==='Enter'&&selected){event.preventDefault();openEditor(selected);}
   else if((event.key==='Delete'||event.key==='Backspace')&&selected){event.preventDefault();deleteNode(selected);}
 });
@@ -937,16 +1056,22 @@ try {
   renderWorkspace();updateSaveStatus();
   setInterval(syncRemote,2000);
   window.addEventListener('focus',syncRemote);
-  if(!settingsOpen && state.revision===0 && activeTask()?.id==='task-welcome') {
-    requestAnimationFrame(()=>{
-      const task=activeTask(), width=$('#canvas').clientWidth;
-      if(width<950){
-        const positions=width<600?[[40,65],[390,65],[40,435],[390,370],[40,715],[390,700]]:[[40,65],[420,65],[800,65],[40,395],[420,395],[800,370]];
-        task.nodes.forEach((node,i)=>{node.x=positions[i][0];node.y=positions[i][1];});
-      }
-      task.viewport.zoom=width<600?Math.min(1,(width-45)/700):Math.min(1,(width-60)/1125);
-      task.viewport.x=0;task.viewport.y=0;canvas.render();
+  // The English sample is created by a locale change at revision 1.
+  const task = activeTask();
+  const freshSample = task?.id === 'task-welcome' && (state.revision === 0 || (state.revision === 1 && task.title === 'Welcome to Workdesk')) &&
+    task.createdAt === task.updatedAt && task.activity?.length === 1 && task.activity[0].id === 'a-welcome' &&
+    !task.viewport.x && !task.viewport.y && task.viewport.zoom === 1;
+  if (!settingsOpen && freshSample) {
+    const columns = canvas.el.clientWidth < 600 ? 2 : 3;
+    const heights = $$('#nodes .node').map(card => card.offsetHeight);
+    let y = 60;
+    task.nodes.forEach((node,i) => {
+      if (i && i % columns === 0) y += Math.max(...heights.slice(i - columns, i)) + 36;
+      node.x = 60 + (i % columns) * (columns === 2 ? 365 : 400);
+      node.y = y;
     });
+    canvas.render();
+    canvas.fit(task.nodes, false);
   }
 } catch(error) {
   $('#workspace').innerHTML=("<div class=\"loading-error\"><div><h2>" + esc(t("暂时无法打开工作台")) + "</h2><p>")+esc(translateSystemMessage(error.message))+("</p><button class=\"primary\" id=\"reload-app\">" + esc(t("重新连接")) + "</button></div></div>");

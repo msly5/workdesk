@@ -8,11 +8,8 @@ html[lang="en"] .workspace-avatar, html[lang="en"] .profile-avatar { font-size:1
 html[lang="en"] .canvas-hint { font-size:10px; }
 html[lang="en"] .tool-button { width:auto; min-width:48px; padding-inline:6px; white-space:nowrap; }
 @container (max-width:850px) {
-  html[lang="en"] .zoom-toolbar { bottom:108px; right:16px; }
   html[lang="en"] .canvas-hint { display:none; }
 }
 @media (max-width:600px) {
-  html[lang="en"] .floating-tools { width:max-content; max-width:calc(100% - 16px); }
-  html[lang="en"] .add-toolbar { flex-wrap:wrap; justify-content:center; }
   html[lang="en"] .tool-button { min-width:38px; padding-inline:4px; font-size:10px; }
 }

@@ -263,6 +263,22 @@ test('触控板双指平移、鼠标行滚动和 Shift 横向滚动使用一致�
   assert.equal(f.task.viewport.y, -620);
 });
 
+test('聚焦远处搜索结果使用实际卡片高度，初始适配不触发保存', t => {
+  const f=fixture(t);
+  f.addTarget('far');
+  f.nodeEl.offsetHeight=650;
+  f.node.x=-5200;
+  f.node.y=3800;
+  f.canvas.fit(f.task.nodes,false);
+  assert.equal(f.changes(),0);
+  f.canvas.fit([f.node]);
+  const {x,y,zoom}=f.task.viewport;
+  assert.ok(Math.abs(x+(f.node.x+f.node.width/2)*zoom-400)<.01);
+  assert.ok(y+f.node.y*zoom>=51);
+  assert.ok(y+(f.node.y+650)*zoom<=587);
+  assert.equal(f.changes(),1);
+});
+
 test('捏合或 Command 滚轮围绕光标缩放，达到缩放边界也不漂移', t => {
   const f = fixture(t);
   for (const modifier of ['ctrlKey', 'metaKey']) {

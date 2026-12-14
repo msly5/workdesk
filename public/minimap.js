@@ -27,6 +27,10 @@ export class Minimap {
     this.toggle = toggle ?? document.querySelector('#toggle-minimap');
     this.drag = null;
     this.collapsed = false;
+    try {
+      const saved = localStorage.getItem('workdesk.minimap');
+      if (saved) { this.manual = true; this.collapsed = saved === 'collapsed'; }
+    } catch { /* Optional preference. */ }
     this.surface.addEventListener('pointerdown',event=>this.pointerDown(event));
     this.surface.addEventListener('pointermove',event=>this.pointerMove(event));
     this.surface.addEventListener('pointerup',event=>{
@@ -44,6 +48,8 @@ export class Minimap {
     this.toggle.addEventListener('click',()=>{
       this.endDrag();
       this.collapsed = !this.collapsed;
+      this.manual = true;
+      try { localStorage.setItem('workdesk.minimap', this.collapsed ? 'collapsed' : 'expanded'); } catch { /* Optional preference. */ }
       this.update();
     });
     new ResizeObserver(()=>this.update()).observe(this.surface);
@@ -60,6 +66,18 @@ export class Minimap {
     const task = this.canvas.getTask();
     const hidden = !task || !task.nodes.length || this.canvas.el.classList.contains('hidden');
     if (this.drag && (hidden || task !== this.drag.task)) this.endDrag();
+    // Decide once when opening a canvas, never while dragging or zooming.
+    const auto = !hidden && !this.manual && this.initialTask !== task && this.canvas.el.clientWidth;
+    const heights = auto || (!hidden && !this.collapsed)
+      ? new Map([...this.canvas.nodesEl.querySelectorAll('.node')].map(el=>[el.dataset.id,el.offsetHeight])) : null;
+    if (auto) {
+      const {clientWidth, clientHeight} = this.canvas.el;
+      const {x,y,zoom} = task.viewport;
+      this.collapsed = clientWidth < 720 || task.nodes.every(n =>
+        x+n.x*zoom >= 0 && x+(n.x+n.width)*zoom <= clientWidth &&
+        y+n.y*zoom >= 0 && y+(n.y+(heights.get(n.id)||200))*zoom <= clientHeight);
+      this.initialTask = task;
+    }
     this.root.classList.toggle('hidden',hidden);
     this.root.classList.toggle('minimap-collapsed',this.collapsed);
     const label = t(this.collapsed?'展开小地图':'收起小地图');
@@ -69,7 +87,6 @@ export class Minimap {
     this.toggle.textContent = this.collapsed ? '+' : '−';
     if (hidden || this.collapsed) return;
     const rect = this.surface.getBoundingClientRect();
-    const heights = new Map([...this.canvas.nodesEl.querySelectorAll('.node')].map(el=>[el.dataset.id,el.offsetHeight]));
     // Freeze the mapping during a gesture; recomputing bounds while dragging
     // the viewport would move the map underneath the pointer.
     this.layout = this.drag?.layout ?? minimapLayout(task.nodes,task.viewport,{width:this.canvas.el.clientWidth,height:this.canvas.el.clientHeight},rect.width,rect.height,heights);
@@ -141,7 +158,7 @@ export class Minimap {
     if (!drag || event && event.pointerId !== drag.pointerId) return;
     this.drag = null;
     if (this.surface.hasPointerCapture(drag.pointerId)) this.surface.releasePointerCapture(drag.pointerId);
-    if (drag.moved && this.canvas.getTask() === drag.task) this.canvas.onChange();
+    if (drag.moved && this.canvas.getTask() === drag.task) this.canvas.onChange(false);
     this.update();
   }
   keyDown(event) {
@@ -154,6 +171,6 @@ export class Minimap {
     task.viewport.x += direction[0]*this.canvas.el.clientWidth*distance;
     task.viewport.y += direction[1]*this.canvas.el.clientHeight*distance;
     this.canvas.updateTransform();
-    this.canvas.onChange();
+    this.canvas.onChange(false);
   }
 }

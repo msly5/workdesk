@@ -1,4 +1,8 @@
 const paths = {
+  sidebar: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/>',
+  expand: '<path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/>',
+  shrink: '<path d="M9 4v5H4m16 0h-5V4m0 16v-5h5M4 15h5v5"/>',
+  target: '<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/>',
   marquee: '<rect x="3" y="4" width="18" height="16" rx="2" stroke-dasharray="3 3"/>',
   diagram: '<rect x="2" y="8" width="7" height="6" rx="1"/><path d="M9 11h3V5h3m-3 6v8h3"/><rect x="15" y="2" width="7" height="6" rx="1"/><rect x="15" y="16" width="7" height="6" rx="1"/>',
   redo: '<path d="m15 4 5 5-5 5m5-5h-9a7 7 0 0 0-7 7"/>',

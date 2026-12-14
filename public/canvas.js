@@ -39,6 +39,7 @@ export class Canvas {
     if (this.drag) this.pointerUp({ pointerId: this.drag.pointerId });
     const task = this.getTask();
     this.nodesEl.innerHTML = task ? task.nodes.map(node => this.renderCard(node)).join('') : '';
+    this.selected = this.nodesEl.querySelector('.node.selected')?.dataset.id ?? null;
     this.updateTransform();
     requestAnimationFrame(() => this.renderEdges());
     this.nodesEl.querySelectorAll('img').forEach(img => img.addEventListener('load', () => this.renderEdges(), { once: true }));
@@ -176,7 +177,7 @@ export class Canvas {
       if (event.type === 'pointerup' && drag.moved && this.getTask() === drag.task && drag.task.nodes.some(node => node.id === drag.source) && drag.target) this.onConnect(drag.source,drag.target);
       this.onConnectionEnd();
       this.renderEdges();
-    } else if (drag.moved) this.onChange();
+    } else if (drag.moved) this.onChange(Boolean(drag.node));
     setTimeout(() => { this.wasDragged = false; }, 0);
   }
   wheel(event) {
@@ -193,7 +194,7 @@ export class Canvas {
       if (event.shiftKey && !dx) { dx = dy; dy = 0; }
       const view = this.getTask().viewport;
       view.x -= dx; view.y -= dy;
-      this.updateTransform(); this.onChange();
+      this.updateTransform(); this.onChange(false);
     }
   }
   zoom(factor, cx = this.el.clientWidth / 2, cy = this.el.clientHeight / 2) {
@@ -203,18 +204,27 @@ export class Canvas {
     view.x = cx - (cx - view.x) * zoom / view.zoom;
     view.y = cy - (cy - view.y) * zoom / view.zoom;
     view.zoom = zoom;
-    this.updateTransform(); this.onChange();
+    this.updateTransform(); this.onChange(false);
   }
-  fit() {
+  fit(nodes = this.getTask()?.nodes, save = true) {
     this.minimap?.endDrag();
-    const task = this.getTask(); if (!task?.nodes.length) { if (task) { task.viewport = {x:0,y:0,zoom:1}; this.updateTransform(); this.onChange(); } return; }
-    const minX = Math.min(...task.nodes.map(n => n.x)), minY = Math.min(...task.nodes.map(n => n.y));
-    const maxX = Math.max(...task.nodes.map(n => n.x + n.width));
-    const maxY = Math.max(...task.nodes.map(n => n.y + (this.nodesEl.querySelector('[data-id="' + n.id + '"]')?.offsetHeight || 200)));
-    const availableHeight = Math.max(180, this.el.clientHeight - 150);
-    const zoom = Math.max(.2, Math.min(1, (this.el.clientWidth - 90) / Math.max(1, maxX - minX), availableHeight / Math.max(1, maxY - minY)));
-    task.viewport = { x:(this.el.clientWidth - (maxX - minX) * zoom) / 2 - minX * zoom, y:48 - minY * zoom, zoom };
-    this.updateTransform(); this.onChange();
+    const task = this.getTask();
+    if (!task) return;
+    if (!nodes?.length) task.viewport = {x:0,y:0,zoom:1};
+    else {
+      const heights = new Map([...this.nodesEl.querySelectorAll('.node')].map(el => [el.dataset.id, el.offsetHeight]));
+      const left = Math.min(...nodes.map(n => n.x)), top = Math.min(...nodes.map(n => n.y));
+      const width = Math.max(...nodes.map(n => n.x + n.width)) - left;
+      const height = Math.max(...nodes.map(n => n.y + (heights.get(n.id) || 200))) - top;
+      const w = this.el.clientWidth, h = this.el.clientHeight;
+      // Both toolbars float over the canvas and may occupy different rows.
+      const tools = document.querySelector('#floating-tools'), zoomBar = document.querySelector('.zoom-toolbar');
+      const available = Math.max(80, Math.min(tools?.offsetTop ?? h, zoomBar?.offsetTop ?? h) - 66);
+      const zoom = Math.max(.2, Math.min(1, (w - 40) / Math.max(1, width), available / Math.max(1, height)));
+      task.viewport = {x:(w - width * zoom) / 2 - left * zoom, y:52 + (available - height * zoom) / 2 - top * zoom, zoom};
+    }
+    this.updateTransform();
+    if (save) this.onChange(false);
   }
   point(clientX, clientY) {
     const rect = this.el.getBoundingClientRect(), view = this.getTask().viewport;

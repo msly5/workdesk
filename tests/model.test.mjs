@@ -2,7 +2,30 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { seedState } from '../seed.mjs';
 import { validateState } from '../storage.mjs';
-import { mergeStates, updateInPlace, applyFormChanges } from '../public/model.js';
+import { searchTasks, mergeStates, updateInPlace, applyFormChanges } from '../public/model.js';
+
+test('search finds task metadata and literal card text, keeping a short excerpt per matching card', () => {
+  const groups = [{id:'group',name:'Roadmap'}];
+  const task = {id:'release',groupId:'group',title:'Release',nextAction:'Review checklist',nodes:[
+    {id:'notes',content:'x'.repeat(5000)+'C++ <draft> c++'+'y'.repeat(5000)},
+    {id:'todo',items:[{text:'Document C++'}]},
+    {id:'diagram',diagram:{shapes:[{label:'编译'}], connections:[{label:'C++'}]}},
+    {id:'file',fileName:'C++.md'}, {id:'local',filePath:'/Users/guest/C++'},
+    {id:'folder',folderPath:'/C++'}, {id:'link',url:'https://example.org/c++'}
+  ]};
+  const lookup = q => searchTasks([task], groups, q).get(task.id);
+  assert.equal(lookup('  '),undefined);
+  assert.equal(lookup('not present'),undefined);
+  assert.equal(lookup(' roadMAP ').direct,true);
+  assert.equal(lookup('checklist').direct,true);
+  assert.equal(lookup('编译').cards[0].node.id,'diagram');
+  const result = lookup('c++');
+  assert.equal(result.direct,false);
+  assert.equal(result.cards.length,7);
+  assert.equal(result.cards[0].match,'C++');
+  assert.equal(result.cards[0].before,'…xxxxxxxx');
+  assert.equal(result.cards[0].after.length,60);
+});
 
 test('连续移除相连卡片后，单独撤销一张也能保存', async () => {
   const { restoreCard } = await import('../public/model.js');

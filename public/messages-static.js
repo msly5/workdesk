@@ -1,4 +1,12 @@
 export const staticMessages = {
+  "收起任务列表": "Collapse task list",
+  "清空搜索": "Clear search",
+  "选择并打开搜索结果": "Choose and open a search result",
+  "绘图中聚焦选区或全部图形": "Fit selection or entire drawing",
+  "专注模式": "Focus mode",
+  "退出专注模式": "Exit focus mode",
+  "适应全部图形": "Fit drawing",
+  "适应所选图形": "Fit selection",
   "画布尺寸": "Canvas size",
   "宽度（像素）": "Width (px)",
   "高度（像素）": "Height (px)",

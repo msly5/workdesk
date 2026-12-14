@@ -1,3 +1,31 @@
+// Search only user-facing fields. Keep one short excerpt per card, even for
+// large documents, and skip all card text when the search box is empty.
+export function searchTasks(tasks, groups, query) {
+  const matches = new Map();
+  const term = query.trim();
+  if (!term) return matches;
+  const pattern = new RegExp(term.replace(/[.*+?^$()|[\]\\]/g, '\\$&'), 'iu');
+  const groupNames = new Map(groups.map(group => [group.id, group.name]));
+  const hit = value => typeof value === 'string' && pattern.test(value);
+  for (const task of tasks) {
+    const direct = [task.title, task.tag, task.goal, task.nextAction, groupNames.get(task.groupId || ':ungrouped')].some(hit);
+    const cards = [];
+    for (const node of task.nodes) {
+      const field = [node.title, node.fileName, node.url, node.filePath, node.folderPath, node.content].find(hit)
+        || node.items?.find(item => hit(item.text))?.text
+        || node.diagram?.shapes.find(shape => hit(shape.label))?.label
+        || node.diagram?.connections.find(edge => hit(edge.label))?.label;
+      if (!field) continue;
+      const {index, 0: match} = field.match(pattern);
+      const start = Math.max(0, index - 8);
+      const before = (start ? '…' : '') + field.slice(start, index);
+      cards.push({node, before, match, after:field.slice(index + match.length, index + match.length + 60)});
+    }
+    if (direct || cards.length) matches.set(task.id, {direct, cards});
+  }
+  return matches;
+}
+
 export function restoreCard(task, index, node, edges) {
   if (!task.nodes.some(existing => existing.id === node.id)) task.nodes.splice(index,0,node);
   const nodes = new Set(task.nodes.map(existing => existing.id));
