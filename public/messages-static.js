@@ -13,6 +13,8 @@ export const staticMessages = {
   "将图形拖出纸张边缘时，画布会自动扩展。": "Dragging a shape past the page edge expands the canvas automatically.",
   "应用尺寸": "Apply size",
   "拖动空白处平移，Shift 拖动框选。": "Drag the background to pan. Shift-drag to select.",
+  "显示网格": "Show grid",
+  "连接线": "Connector",
   "框选图形": "Box select",
   "文字超出图形，可加宽图形或减小字号。": "Some text does not fit. Widen the shape or reduce the font size.",
   "文字与标注": "Text and annotations",

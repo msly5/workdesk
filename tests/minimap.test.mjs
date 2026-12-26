@@ -72,7 +72,7 @@ test('点击远处卡片跳转至该处，保持缩放、卡片与连线不变�
   assert.deepEqual(f.task.nodes,f.initialNodes);assert.equal(f.task.viewport.zoom,.5);assert.equal(f.task.edges.length,1);
   assert.match(f.surface.innerHTML,/&lt;script&gt; &amp; 中文/);
   assert.doesNotMatch(f.surface.innerHTML,/<script>/);
-  assert.match(f.surface.innerHTML,/<line /);
+  assert.match(f.surface.innerHTML,/<path class="related" d="M 400 229 C /);
 });
 
 test('拖动视口保持按下处偏移，固定映射避免反馈漂移；以松开位置结束',t=>{
@@ -136,4 +136,20 @@ test('列表/空任务不显示小地图，折叠与中英文标签正确，方�
   assert.deepEqual(f.task.nodes,f.initialNodes);
   f.canvas.el.classList.toggle('hidden',true);f.map.update();f.flush();assert.equal(f.root.classList.contains('hidden'),true);
   setLanguage('en');
+});
+
+test('小地图跟随缩放过渡，按下视口时从画面当前位置接管', t => {
+  const f = fixture(t);
+  f.canvas.displayView = {x:-180,y:-80,zoom:1};
+  f.canvas.interrupt = () => {
+    f.task.viewport = f.canvas.displayView;
+    delete f.canvas.displayView;
+  };
+  f.map.update(); f.flush();
+  const box = f.map.viewport;
+  near(box.width,f.map.layout.scale * size.width);
+  const press = f.event(box.x + box.width/2, box.y + box.height/2);
+  f.map.pointerDown(press);
+  assert.deepEqual(f.task.viewport,{x:-180,y:-80,zoom:1});
+  f.map.endDrag();
 });

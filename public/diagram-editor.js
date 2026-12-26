@@ -1,4 +1,4 @@
-import {MAX_PAGE_SIDE,pageOf,expandedPage,KINDS,ANNOTATIONS,labelLimit,labelLayout,COLORS,anchor,nearestSide,clamp,diagramMarkup,diagramSVG,shapeOutline,styleFor,flowTemplate} from './diagram.js';
+import {MAX_PAGE_SIDE,pageOf,expandedPage,KINDS,ANNOTATIONS,labelLimit,labelLayout,COLORS,anchor,route,nearestSide,clamp,diagramMarkup,diagramSVG,shapeOutline,styleFor,flowTemplate} from './diagram.js';
 import {DiagramViewport} from './diagram-viewport.js';
 import {editPageSize} from './diagram-page-size.js';
 import {pngDialog} from './diagram-export.js';
@@ -11,6 +11,12 @@ const names={text:'文本框',note:'折角便笺',callout:'气泡标注',process
 const colorNames={violet:'紫色',blue:'蓝色',green:'绿色',amber:'琥珀色',rose:'玫瑰色'};
 const button=(action,label,glyph)=>'<button type="button" data-action="'+action+'" title="'+esc(t(label))+'" aria-label="'+esc(t(label))+'">'+icon(glyph)+'</button>';
 const key=()=>crypto.randomUUID();
+const shapeSize=kind=>({text:[220,48],note:[200,100],callout:[200,104],decision:[156,96]})[kind]||[144,72];
+const templates=[
+  ['linear','顺序流程','M1 5h6v6H1zM17 5h6v6h-6zM7 8h10m-3-3 3 3-3 3'],
+  ['branch','条件分支','M1 5h6v6H1zM17 1h6v5h-6zM17 10h6v5h-6zM7 8h5V3.5h5M12 8v4.5h5'],
+  ['loop','审核循环','M1 1h6v6H1zM17 1h6v6h-6zM7 4h10M20 7v6H4V8m-3 3 3-3 3 3']
+];
 
 export function editDiagram({node,onChange,download}) {
   const dialog=document.createElement('dialog');
@@ -22,7 +28,7 @@ export function editDiagram({node,onChange,download}) {
   const multiple=new Set();
   const palette=kinds=>kinds.map(kind=>{
     const glyph=kind==='text'?'<path d="M18 9H42M30 9V29M23 29H37" fill="none" stroke-width="3"/>':shapeOutline(kind,60,36);
-    return `<button type="button" draggable="true" data-kind="${kind}"><svg viewBox="-3 -3 66 42" aria-hidden="true"><g fill="var(--purple-pale)" stroke="currentColor" stroke-width="2">${glyph}</g></svg><span>${t(names[kind])}</span></button>`;
+    return `<button type="button" draggable="true" data-kind="${kind}"><svg viewBox="-3 -3 66 42" aria-hidden="true"><g fill="currentColor" fill-opacity=".12" stroke="currentColor" stroke-width="2">${glyph}</g></svg><span>${t(names[kind])}</span></button>`;
   }).join('');
   dialog.innerHTML='<header class="diagram-bar">'+icon('diagram')+'<input class="diagram-title" maxlength="300" aria-label="'+t('图名')+'">'+
     '<div class="diagram-history">'+button('undo','撤销','undo')+button('redo','重做','redo')+'</div>'+
@@ -30,22 +36,23 @@ export function editDiagram({node,onChange,download}) {
     '<button type="button" data-action="png">'+icon('download')+' '+t('导出 PNG')+'</button>'+
     '<button type="button" data-action="export">'+icon('download')+' '+t('导出 SVG')+'</button>'+'<button data-action="done" class="primary">'+t('关闭绘图')+'</button></header>'+
     '<div class="diagram-layout"><aside class="diagram-library"><div class="diagram-templates"><h2>'+t('流程模板')+'</h2>'+
-    [['linear','顺序流程'],['branch','条件分支'],['loop','审核循环']].map(([key,text])=>'<button data-template="'+key+'">'+t(text)+'</button>').join('')+'</div><h2>'+t('文字与标注')+'</h2><div class="diagram-palette annotation-tools">'+palette(ANNOTATIONS)+'</div><h2>'+t('图形库')+'</h2><div class="diagram-palette">'+palette(KINDS.filter(kind=>!ANNOTATIONS.includes(kind)))+'</div></aside>' +
-    '<div class="diagram-center"><div class="diagram-scroll"><svg class="diagram-page" tabindex="0" aria-label="'+t('绘图画布')+'"><defs><pattern id="diagram-dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="8" cy="8" r="1"/></pattern></defs><g class="diagram-paper" pointer-events="none"><rect/><rect fill="url(#diagram-dots)"/></g><g class="diagram-objects"></g><path class="diagram-guide" fill="none" pointer-events="none"/></svg></div>'+
-    '<footer><span>'+t('拖动空白处平移，Shift 拖动框选。')+'</span><div class="diagram-navigation">'+button('marquee','框选图形','marquee')+button('locate','适应全部图形','target')+button('fit','适应窗口','fit')+'<label>'+t('缩放')+' <select class="diagram-zoom"><option value="fit">'+t('适应窗口')+'</option><option>75%</option><option>100%</option><option>150%</option><option>200%</option></select></label></div></footer></div>'+
-    '<aside class="diagram-properties"><h2>'+t('属性')+'</h2><button type="button" class="diagram-size-button" data-action="page-size"><span>'+t('画布尺寸')+'</span><span data-page-dimensions></span></button>'+themeControl()+
+    templates.map(([key,text,path])=>`<button data-template="${key}"><svg viewBox="0 0 24 16" aria-hidden="true"><path d="${path}"/></svg>${t(text)}</button>`).join('')+'</div><h2>'+t('文字与标注')+'</h2><div class="diagram-palette annotation-tools">'+palette(ANNOTATIONS)+'</div><h2>'+t('图形库')+'</h2><div class="diagram-palette">'+palette(KINDS.filter(kind=>!ANNOTATIONS.includes(kind)))+'</div></aside>' +
+    '<div class="diagram-center"><div class="diagram-scroll"><svg class="diagram-page" tabindex="0" aria-label="'+t('绘图画布')+'"><defs><pattern id="diagram-dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle cx="8" cy="8" r="1"/></pattern></defs><g class="diagram-paper" pointer-events="none"><rect/><rect fill="url(#diagram-dots)"/></g><g class="diagram-objects"></g><path class="diagram-guide" fill="none" pointer-events="none"/><g class="diagram-ghost" pointer-events="none"/></svg><span class="diagram-readout" aria-hidden="true"></span></div>'+
+    '<footer><span>'+t('拖动空白处平移，Shift 拖动框选。')+'</span><div class="diagram-navigation">'+button('marquee','框选图形','marquee')+button('grid','显示网格','grid')+button('locate','适应全部图形','target')+button('fit','适应窗口','fit')+button('zoom-out','缩小','zoomOut')+'<select class="diagram-zoom" aria-label="'+t('缩放')+'"><option value="fit">'+t('适应窗口')+'</option><option>75%</option><option>100%</option><option>150%</option><option>200%</option></select>'+button('zoom-in','放大','zoomIn')+'</div></footer></div>'+
+    '<aside class="diagram-properties"><h2>'+t('属性')+'<span data-object-type></span></h2><button type="button" class="diagram-size-button" data-action="page-size"><span>'+t('画布尺寸')+'</span><span data-page-dimensions></span></button>'+themeControl()+
     '<section class="diagram-arrange" hidden><h3>'+t('排列选中图形')+'</h3>'+[
       ['left','左对齐'],['cx','水平居中'],['right','右对齐'],['top','顶对齐'],['cy','垂直居中'],['bottom','底对齐'],
       ['spaceX','水平等间距'],['spaceY','垂直等间距']
-    ].map(([value,text])=>'<button data-arrange="'+value+'">'+t(text)+'</button>').join('')+'</section>'+'<p class="diagram-hint">'+t('选择图形或连线以编辑。')+'</p>'+
+    ].map(([value,text])=>'<button data-arrange="'+value+'">'+t(text)+'</button>').join('')+'</section>'+'<p class="diagram-hint">'+icon('diagram')+'<span></span></p>'+
     '<div class="diagram-fields" hidden><label>'+t('文字')+'<textarea rows="3" maxlength="160"></textarea></label><p class="diagram-overflow" role="status" hidden>'+t('文字超出图形，可加宽图形或减小字号。')+'</p>'+
-    '<div class="diagram-colors" role="group" aria-label="'+t('填充颜色')+'">'+Object.entries(COLORS).map(([name,colors])=>'<button data-color="'+name+'" aria-label="'+t(colorNames[name])+'" title="'+t(colorNames[name])+'" style="background:'+colors[0]+';border-color:'+colors[1]+'"></button>').join('')+'</div>'+
+    '<div class="diagram-colors" role="group" aria-label="'+t('填充颜色')+'">'+Object.keys(COLORS).map(name=>'<button data-color="'+name+'" aria-label="'+t(colorNames[name])+'" title="'+t(colorNames[name])+'"></button>').join('')+'</div>'+
     formatPanel()+'<button data-action="delete" class="diagram-delete">'+icon('trash')+t('删除所选')+'</button></div></aside></div>';
   document.body.append(dialog);
   const $=selector=>dialog.querySelector(selector), svg=$('.diagram-page'), objects=$('.diagram-objects');
-  const title=$('.diagram-title'),label=$('textarea');
+  const title=$('.diagram-title'),label=$('textarea'),readout=$('.diagram-readout');
   const focusButton=$('[data-action=focus]'), locateButton=$('[data-action=locate]');
   focusButton.setAttribute('aria-pressed','false');
+  $('[data-action=grid]').setAttribute('aria-pressed','true');
   title.value=node.title;
   const item=()=>graph.shapes.find(s=>s.id===selected)||graph.connections.find(e=>e.id===selected);
   const snapshot=()=>structuredClone(graph);
@@ -89,16 +96,23 @@ export function editDiagram({node,onChange,download}) {
     locateButton.setAttribute('aria-label', locateButton.title);
     $('.diagram-arrange').hidden=multiple.size<2;
     for(const b of dialog.querySelectorAll('[data-arrange^=space]'))b.disabled=multiple.size<3;
+    $('[data-object-type]').textContent=multiple.size>1?'× '+multiple.size : current?t(current.kind?names[current.kind]:'连接线'):'';
+    $('.diagram-hint span').textContent=t(graph.shapes.length?'选择图形或连线以编辑。':'点击或拖入图形，拖动边缘圆点连线。');
     $('.diagram-hint').hidden=!!current;$('.diagram-fields').hidden=!current;
     $('.diagram-colors').hidden=!current?.kind;
     syncFormat(dialog,current,graph,copiedStyle);
     label.value=current?.label||'';label.maxLength=labelLimit(current?.kind);
+    updateSwatches(current);
+    $('[data-action=undo]').disabled=!undo.length;$('[data-action=redo]').disabled=!redo.length;
+  }
+  function updateSwatches(current){
+    const dark=document.documentElement.dataset.theme==='dark';
+    const actual=current?.kind && styleFor(current,graph.theme,dark);
     for(const b of dialog.querySelectorAll('[data-color]')){
-      const preset=styleFor({kind:current?.kind,color:b.dataset.color},'classic',document.documentElement.dataset.theme==='dark');
-      const actual=current?.kind && styleFor(current,graph.theme,document.documentElement.dataset.theme==='dark');
+      const preset=styleFor({kind:current?.kind,color:b.dataset.color},'classic',dark);
+      b.style.backgroundColor=preset.fill;b.style.borderColor=preset.stroke;
       b.setAttribute('aria-pressed',String(Boolean(actual && ['fill','stroke','ink'].every(k=>preset[k]===actual[k]))));
     }
-    $('[data-action=undo]').disabled=!undo.length;$('[data-action=redo]').disabled=!redo.length;
   }
   function commit(before) {
     view.frame=null;
@@ -221,14 +235,13 @@ export function editDiagram({node,onChange,download}) {
       view.x=shape.x+shape.w/2;view.y=shape.y+shape.h/2;drawView();
     }
   }
-  function insert(kind,pos) {
-    if(!KINDS.includes(kind)||graph.shapes.length>=200)return;
-    const before=snapshot();
-    const [w,h]=({text:[220,48],note:[200,100],callout:[200,104],decision:[156,96]})[kind]||[144,72];
+  function placeShape(kind,pos) {
+    const [w,h]=shapeSize(kind);
+    const page=pageOf(graph);
     let x,y;
     if(pos){x=pos.x-w/2;y=pos.y-h/2;}
     else {
-      const page=pageOf(graph),[vx,vy,vw]=view.viewBox;
+      const [vx,vy,vw]=view.viewBox;
       const left=clamp(Math.max(page.x,vx)+64,page.x,page.x+page.width-w);
       const top=clamp(Math.max(page.y,vy)+64,page.y,page.y+page.height-h);
       const columns=Math.max(1,Math.floor(Math.min(vw,page.width)/180));
@@ -237,11 +250,14 @@ export function editDiagram({node,onChange,download}) {
         x=left+(slot%columns)*180;y=top+Math.floor(slot/columns)*124;slot++;
       }while(slot<=graph.shapes.length && graph.shapes.some(s=>Math.abs(s.x-x)<66 && Math.abs(s.y-y)<50));
     }
-    const page=pageOf(graph);
     const limits=growthBounds(page);
-    const shape={id:key(),kind,x:clamp(Math.round(x),limits.left,limits.right-w),
-      y:clamp(Math.round(y),limits.top,limits.bottom-h),w,h,label:t(names[kind]),color:kind==='note'?'amber':'violet'};
-    growAround([shape],page);
+    return {x:clamp(Math.round(x),limits.left,limits.right-w),y:clamp(Math.round(y),limits.top,limits.bottom-h),w,h};
+  }
+  function insert(kind,pos) {
+    if(!KINDS.includes(kind)||graph.shapes.length>=200)return;
+    const before=snapshot();
+    const shape={id:key(),kind,...placeShape(kind,pos),label:t(names[kind]),color:kind==='note'?'amber':'violet'};
+    growAround([shape]);
     graph.shapes.push(shape);multiple.clear();multiple.add(shape.id);selected=shape.id;
     reveal(shape);
     if(ANNOTATIONS.includes(kind)){refresh();editOnCanvas(shape,before);}else commit(before);
@@ -276,6 +292,9 @@ export function editDiagram({node,onChange,download}) {
   marquee.setAttribute('aria-pressed','false');
   function drawView() {
     svg.setAttribute('viewBox',view.viewBox.join(' '));
+    // Keep handles reachable when fitting a large page without covering nearby shapes.
+    const handleScale=String(clamp(1/view.scale,.45,1.85));
+    if(svg.style.getPropertyValue('--handle-scale')!==handleScale)svg.style.setProperty('--handle-scale',handleScale);
   }
   function resizeView() {
     const {width,height}=svg.getBoundingClientRect();
@@ -437,6 +456,11 @@ export function editDiagram({node,onChange,download}) {
         const before=snapshot();graph.page={...page,width,height};commit(before);fitView();
       });
       case 'fit':fitView();svg.focus();return;
+      case 'grid':
+        b.setAttribute('aria-pressed',String(!svg.classList.toggle('hide-grid')));return;
+      case 'zoom-in':
+      case 'zoom-out':
+        view.zoomAt(view.scale*(b.dataset.action==='zoom-in'?1.25:.8));drawView();syncZoom();return;
       case 'marquee':
         boxMode=!boxMode;marquee.setAttribute('aria-pressed',String(boxMode));
         svg.classList.toggle('box-select',boxMode);svg.focus();return;
@@ -453,14 +477,31 @@ export function editDiagram({node,onChange,download}) {
       default:objectAction(b.dataset.action);
     }
   };
+  const ghost=$('.diagram-ghost'),guide=$('.diagram-guide');
+  const dragType='application/x-workdesk-shape';
+  let draggedKind=null;
+  function clearDrag(){
+    draggedKind=null;ghost.replaceChildren();
+  }
   dialog.ondragstart=e=>{
     const kind=e.target.closest('[data-kind]')?.dataset.kind;
-    if(kind){e.dataTransfer.setData('application/x-workdesk-shape',kind);e.dataTransfer.effectAllowed='copy';}
+    if(!KINDS.includes(kind))return;
+    draggedKind=kind;
+    e.dataTransfer.setData(dragType,kind);e.dataTransfer.effectAllowed='copy';
   };
-  svg.ondragover=e=>{if(e.dataTransfer.types.includes('application/x-workdesk-shape'))e.preventDefault();};
+  dialog.ondragend=clearDrag;
+  svg.ondragover=e=>{
+    if(!e.dataTransfer.types.includes(dragType) || graph.shapes.length>=200)return;
+    e.preventDefault();e.dataTransfer.dropEffect='copy';
+    if(!draggedKind)return;
+    const {x,y,w,h}=placeShape(draggedKind,point(e));
+    if(!ghost.firstChild)ghost.innerHTML=shapeOutline(draggedKind,w,h);
+    ghost.setAttribute('transform',`translate(${x} ${y})`);
+  };
+  svg.ondragleave=e=>{if(!svg.contains(e.relatedTarget))ghost.replaceChildren();};
   svg.ondrop=e=>{
-    e.preventDefault();const pos=point(e);
-    insert(e.dataTransfer.getData('application/x-workdesk-shape'),pos);
+    e.preventDefault();clearDrag();
+    insert(e.dataTransfer.getData(dragType),point(e));
   };
   // SVG objects are redrawn on selection, so native dblclick targets are not stable.
   let previousTap=null;
@@ -500,6 +541,8 @@ export function editDiagram({node,onChange,download}) {
     else {selected=el.dataset.shape;refresh();}
     const shape=item();
     gesture={id:e.pointerId,origin:point(e),clientX:e.clientX,clientY:e.clientY,shape,port,resizing,before:snapshot(),original:{...shape}};
+    if(port)objects.before(guide);
+    svg.classList.add(port?'linking':resizing?'resizing':'moving');
     svg.setPointerCapture(e.pointerId);
   };
   function move(e) {
@@ -512,10 +555,24 @@ export function editDiagram({node,onChange,download}) {
     const {origin,shape,port,resizing,original}=gesture,p=point(e);
     if(gesture.edgeId)return;
     if(gesture.box) {
-      $('.diagram-guide').setAttribute('d',`M${origin.x} ${origin.y}H${p.x}V${p.y}H${origin.x}Z`);return;
+      guide.setAttribute('d',`M${origin.x} ${origin.y}H${p.x}V${p.y}H${origin.x}Z`);return;
     }
     if(port){
-      const [x,y]=anchor(shape,port);$('.diagram-guide').setAttribute('d','M'+x+' '+y+'L'+p.x+' '+p.y);return;
+      const hit=document.elementFromPoint(e.clientX,e.clientY),el=hit?.closest('[data-shape]');
+      const target=el && graph.shapes.find(s=>s.id===el.dataset.shape);
+      let points=[anchor(shape,port),[p.x,p.y]];
+      gesture.socket?.classList.remove('is-target');
+      gesture.socket=null;gesture.connection=null;
+      if(target && target!==shape && graph.connections.length<500){
+        const to=hit.closest('[data-port]')?.dataset.port||nearestSide(target,p);
+        if(!graph.connections.some(edge=>edge.source===shape.id&&edge.target===target.id&&edge.from===port&&edge.to===to)){
+          gesture.connection={source:shape.id,target:target.id,from:port,to,label:''};
+          gesture.socket=el.querySelector(`[data-port="${to}"]`);
+          gesture.socket.classList.add('is-target');
+          points=route(shape,port,target,to);
+        }
+      }
+      guide.setAttribute('d','M'+points.join(' L'));return;
     }
     const jitter=Math.hypot(e.clientX-gesture.clientX,e.clientY-gesture.clientY)<4;
     const dx=jitter&&!resizing?0:Math.round(p.x-origin.x),dy=jitter&&!resizing?0:Math.round(p.y-origin.y);
@@ -535,6 +592,7 @@ export function editDiagram({node,onChange,download}) {
     // Derive the page from the start of this drag, including when the pointer returns inside it.
     if(gesture.before.page)graph.page=gesture.before.page;else delete graph.page;
     growAround(selectedShapes(),page);draw();
+    if(!jitter || resizing || readout.textContent)readout.textContent=resizing?`${shape.w} × ${shape.h}`:`X ${shape.x}   Y ${shape.y}`;
   }
   function end(e,cancel=false) {
     if(!gesture||gesture.id!==e.pointerId)return;
@@ -547,11 +605,15 @@ export function editDiagram({node,onChange,download}) {
       if(!cancel && !moved && blankTap){select(null);tap(null,e);}else previousTap=null;
       return;
     }
-    const {shape,port,before,original,box,origin,clientX,clientY,edgeId,resizing}=gesture;
+    const {shape,port,before,original,box,origin,clientX,clientY,edgeId,resizing,connection}=gesture;
+    gesture.socket?.classList.remove('is-target');
+    svg.classList.remove('linking','moving','resizing');
+    readout.textContent='';
     const clicked=!cancel&&!port&&!resizing&&Math.hypot(e.clientX-clientX,e.clientY-clientY)<4;
     if(!clicked)previousTap=null;
     gesture=null;
-    $('.diagram-guide').removeAttribute('d');
+    guide.removeAttribute('d');
+    if(port)objects.after(guide);
     if(svg.hasPointerCapture(e.pointerId))svg.releasePointerCapture(e.pointerId);
     if(edgeId){if(clicked)tap(edgeId,e);return;}
     if(box) {
@@ -567,14 +629,9 @@ export function editDiagram({node,onChange,download}) {
     if(cancel){graph=before;refresh();return;}
     if(clicked){tap(shape.id,e);return;}
     if(port) {
-      const hit=document.elementFromPoint(e.clientX,e.clientY),el=hit?.closest('[data-shape]');
-      const target=graph.shapes.find(s=>s.id===el?.dataset.shape);
-      if(target && target.id!==shape.id && graph.connections.length<500) {
-        const to=hit.closest('[data-port]')?.dataset.port||nearestSide(target,point(e));
-        if(!graph.connections.some(edge=>edge.source===shape.id&&edge.target===target.id&&edge.from===port&&edge.to===to)){
-          const edge={id:key(),source:shape.id,target:target.id,from:port,to,label:''};
-          graph.connections.push(edge);multiple.clear();selected=edge.id;commit(before);
-        }
+      if(connection){
+        const edge={id:key(),...connection};
+        graph.connections.push(edge);multiple.clear();selected=edge.id;commit(before);
       }
     } else if(['x','y','w','h'].some(field=>shape[field]!==original[field])){
       if(shape.w!==original.w || shape.h!==original.h)fitAnnotation(shape);
@@ -605,7 +662,7 @@ export function editDiagram({node,onChange,download}) {
   window.addEventListener('blur',windowBlur);
   svg.addEventListener('auxclick',e=>{if(e.button===1)e.preventDefault();});
   dialog.addEventListener('cancel',()=>document.activeElement?.blur());
-  const themeObserver=new MutationObserver(()=>{draw();syncFormat(dialog,item(),graph,copiedStyle);});
+  const themeObserver=new MutationObserver(()=>{draw();syncFormat(dialog,item(),graph,copiedStyle);updateSwatches(item());});
   themeObserver.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
   const observer=new ResizeObserver(resizeView);
   dialog.addEventListener('close',()=>{

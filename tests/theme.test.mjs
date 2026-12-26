@@ -14,25 +14,51 @@ function browser({stored, dark = false, blocked = false} = {}) {
   const root = {dataset:{}, style:{}};
   const meta = {setAttribute(key, value) {this[key] = value;}};
   const select = {value:'system', addEventListener(name, callback) {selectEvents[name] = callback;}};
+  const choices = ['system', 'light', 'dark'].map(value => ({
+    value, addEventListener(name, callback) {this[name] = callback;}
+  }));
+  const group = {hidden:true, querySelectorAll() {return choices;}};
   let ready = false;
   const media = {matches:dark, addEventListener(name, callback) {mediaEvents[name] = callback;}};
   vm.runInNewContext(script, {
     document:{
       documentElement:root,
-      querySelector(selector) {return selector.startsWith('meta') ? meta : ready ? select : null;},
+      querySelector(selector) {
+        if (selector.startsWith('meta')) return meta;
+        if (!ready) return null;
+        return selector === '.theme-choices' ? group : select;
+      },
       addEventListener(name, callback) {events[name] = callback;}
     },
     window:{matchMedia(query) {assert.equal(query, '(prefers-color-scheme: dark)'); return media;}, addEventListener(name, callback) {windowEvents[name] = callback;}},
     localStorage:{getItem(key) {if (blocked) throw new Error('Blocked'); return storage.get(key) ?? null;}, setItem(key, value) {if (blocked) throw new Error('Blocked'); storage.set(key, value);}}
   });
   return {
-    root, meta, select, storage,
+    root, meta, select, storage, group, choices,
     ready() {ready = true; events.DOMContentLoaded();},
     choose(value) {select.value = value; selectEvents.change({currentTarget:select});},
     system(value) {media.matches = value; mediaEvents.change();},
     external(key, newValue) {windowEvents.storage({key, newValue});}
   };
 }
+
+test('appearance previews and compact select follow each other even when storage is blocked', () => {
+  for (const blocked of [true, false]) {
+    const app = browser({blocked});
+    app.ready();
+    const [system, light, dark] = app.choices;
+    assert.equal(app.group.hidden, false);
+    assert.ok(system.checked);
+    dark.change({currentTarget:dark});
+    assert.equal(app.select.value, 'dark');
+    assert.equal(app.root.dataset.theme, 'dark');
+    assert.equal(app.storage.get('workdesk.theme'), blocked ? undefined : 'dark');
+    app.choose('light');
+    assert.ok(light.checked && !dark.checked);
+    app.external('workdesk.theme', null);
+    assert.ok(system.checked && !light.checked);
+  }
+});
 
 test('appearance applies before DOM ready and follows live system changes by default', () => {
   const app = browser({dark:true});

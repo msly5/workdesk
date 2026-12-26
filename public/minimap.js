@@ -1,4 +1,5 @@
 import {t} from './i18n.js';
+import {connectionRoute} from './canvas.js';
 
 const escape = value => String(value ?? '').replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 
@@ -68,7 +69,7 @@ export class Minimap {
     if (this.drag && (hidden || task !== this.drag.task)) this.endDrag();
     // Decide once when opening a canvas, never while dragging or zooming.
     const auto = !hidden && !this.manual && this.initialTask !== task && this.canvas.el.clientWidth;
-    const heights = auto || (!hidden && !this.collapsed)
+    const heights = auto || (!hidden && !this.collapsed && !this.drag)
       ? new Map([...this.canvas.nodesEl.querySelectorAll('.node')].map(el=>[el.dataset.id,el.offsetHeight])) : null;
     if (auto) {
       const {clientWidth, clientHeight} = this.canvas.el;
@@ -84,33 +85,40 @@ export class Minimap {
     this.toggle.setAttribute('aria-label',label);
     this.toggle.title = label;
     this.toggle.setAttribute('aria-expanded',String(!this.collapsed));
-    this.toggle.textContent = this.collapsed ? '+' : '−';
+    const symbol = this.collapsed ? '+' : '−';
+    if (this.toggle.textContent !== symbol) this.toggle.textContent = symbol;
     if (hidden || this.collapsed) return;
     const rect = this.surface.getBoundingClientRect();
     // Freeze the mapping during a gesture; recomputing bounds while dragging
     // the viewport would move the map underneath the pointer.
-    this.layout = this.drag?.layout ?? minimapLayout(task.nodes,task.viewport,{width:this.canvas.el.clientWidth,height:this.canvas.el.clientHeight},rect.width,rect.height,heights);
+    const view = this.canvas.displayView ?? task.viewport;
+    this.layout = this.drag?.layout ?? minimapLayout(task.nodes,view,{width:this.canvas.el.clientWidth,height:this.canvas.el.clientHeight},rect.width,rect.height,heights);
     const map = this.layout;
     if (!map) {this.surface.innerHTML='';return;}
     this.surface.setAttribute('viewBox','0 0 '+map.width+' '+map.height);
+    const viewport = {x:map.x-view.x/view.zoom*map.scale,y:map.y-view.y/view.zoom*map.scale,width:this.canvas.el.clientWidth/view.zoom*map.scale,height:this.canvas.el.clientHeight/view.zoom*map.scale};
+    this.viewport = viewport;
+    // The mapping is frozen for a drag. Only the viewport needs to move.
+    const frame = this.drag && this.surface.querySelector?.('.minimap-viewport');
+    if (frame) {
+      for (const [key,value] of Object.entries(viewport)) frame.setAttribute(key,value);
+      return;
+    }
     const byId = new Map(map.cards.map(node=>[node.id,node]));
     const edges = task.edges.map(edge=>{
       const a = byId.get(edge.source), b = byId.get(edge.target);
       if (!a || !b) return '';
-      const right = b.x >= a.x+a.width/2;
-      const x1 = map.x+(a.x+(right?a.width:0))*map.scale, x2 = map.x+(b.x+(right?0:b.width))*map.scale;
-      const y1 = map.y+(a.y+29)*map.scale, y2 = map.y+(b.y+29)*map.scale;
-      return '<line x1="'+x1+'" y1="'+y1+'" x2="'+x2+'" y2="'+y2+'"/>';
+      const related = a.id === this.canvas.selected || b.id === this.canvas.selected;
+      return `<path class="${related ? 'related' : ''}" d="${connectionRoute(a,b).d}" vector-effect="non-scaling-stroke"/>`;
     }).join('');
     const cards = map.cards.map(node=>{
       const kind = ['markdown','todo','note','image','link','file'].includes(node.type)?node.type:'file';
       const color = ['yellow','blue','green','pink'].includes(node.color)?node.color:'yellow';
       return '<rect class="minimap-card '+kind+(kind==='note'?' '+color:'')+(node.id===this.canvas.selected?' selected':'')+'" x="'+(map.x+node.x*map.scale)+'" y="'+(map.y+node.y*map.scale)+'" width="'+Math.max(2,node.width*map.scale)+'" height="'+Math.max(2,node.height*map.scale)+'" rx="2"><title>'+escape(node.title)+'</title></rect>';
     }).join('');
-    const view = task.viewport;
-    const viewport = {x:map.x-view.x/view.zoom*map.scale,y:map.y-view.y/view.zoom*map.scale,width:this.canvas.el.clientWidth/view.zoom*map.scale,height:this.canvas.el.clientHeight/view.zoom*map.scale};
-    this.viewport = viewport;
-    this.surface.innerHTML = '<g class="minimap-edges" aria-hidden="true">'+edges+'</g><g aria-hidden="true">'+cards+'</g><rect class="minimap-viewport" aria-hidden="true" x="'+viewport.x+'" y="'+viewport.y+'" width="'+viewport.width+'" height="'+viewport.height+'" rx="2"/>';
+    this.surface.innerHTML = `<g class="minimap-edges" aria-hidden="true" fill="none" transform="translate(${map.x} ${map.y}) scale(${map.scale})">${edges}</g>
+      <g aria-hidden="true">${cards}</g>
+      <rect class="minimap-viewport" aria-hidden="true" x="${viewport.x}" y="${viewport.y}" width="${viewport.width}" height="${viewport.height}" rx="2"/>`;
   }
   point(event, map) {
     const rect = this.surface.getBoundingClientRect();
@@ -121,6 +129,7 @@ export class Minimap {
     const task = this.canvas.getTask();
     if (!task?.nodes.length) return;
     event.preventDefault();
+    this.canvas.interrupt?.();
     this.surface.focus({preventScroll:true});
     // Bring pending pan/resize updates into the same coordinate system as this
     // press before taking the fixed mapping for the gesture.
@@ -167,6 +176,7 @@ export class Minimap {
     const task = this.canvas.getTask();
     if (!direction || !task || this.canvas.interacting || this.canvas.isConnecting() || event.ctrlKey || event.metaKey || event.altKey) return;
     event.preventDefault();
+    this.canvas.interrupt?.();
     const distance = event.shiftKey ? .6 : .2;
     task.viewport.x += direction[0]*this.canvas.el.clientWidth*distance;
     task.viewport.y += direction[1]*this.canvas.el.clientHeight*distance;

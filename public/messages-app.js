@@ -2,6 +2,8 @@ import { registerMessages, t } from './i18n.js';
 
 // Application-owned labels only; user-authored task and card content is never translated.
 export const appMessages = {
+  "自定义强调色": "Custom accent color",
+  "选择颜色后会自动使用侧边色条": "Choosing a color adds an accent stripe.",
   "待办清单": "To-do list",
   "Markdown 文档": "Markdown document",
   "便签": "Note",

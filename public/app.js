@@ -14,6 +14,7 @@ import { CONTENT_LIMIT, contentLengthState, insertionExcess, readRemoteUpdate } 
 const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
 const uid = () => crypto.randomUUID();
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
 const modifier = isMac ? '⌘' : 'Ctrl';
 const TYPES = { diagram:[t("绘图"),'diagram'], todo:[t("待办清单"),'todo'], markdown:[t("Markdown 文档"),'markdown'], note:[t("便签"),'note'], image:[t("图片与截图"),'image'], file:[t("附件"),'file'], link:[t("链接"),'link'] };
@@ -273,6 +274,7 @@ function renderCard(node) {
     if (url) { try { label = new URL(url).hostname || url; } catch {} }
     body = '<a class="link-preview" ' + (url ? 'href="' + esc(url) + '" target="_blank" rel="noopener noreferrer"' : 'data-edit="' + node.id + '"') + '>' + icon('link') + '<span>' + esc(label) + '</span>' + icon('arrowUpRight') + '</a>';
     if (node.localFolder) {
+      extra = ' node-folder';
       const folderLabel = node.folderPath === undefined ? t("打开本地数据文件夹") : node.folderPath.trim() ? t("打开文件夹") : t("填写文件夹路径");
       body = '<button class="link-preview" data-folder="' + node.id + '">' + icon('folder') + '<span>' + folderLabel + '</span>' + icon('arrowUpRight') + '</button>';
       if (node.folderPath !== undefined) body += '<p class="folder-path" title="' + esc(node.folderPath) + '">' + esc(node.folderPath || t("尚未设置路径")) + '</p>';
@@ -325,8 +327,42 @@ function revealSelection({focus=false}={}) {
   card.classList.add('found');
 }
 function animateIn(element) {
-  if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
+  if (element && !reduceMotion.matches)
     element.animate([{opacity:.45, translate:'0 4px'}, {opacity:1, translate:'0 0'}], {duration:155, easing:'ease-out'});
+}
+// Confine the completion effect to the control that triggered it.
+function celebrate(anchor) {
+  if (!anchor || reduceMotion.matches) return;
+  const rect=anchor.getBoundingClientRect();
+  if (!rect.width || !rect.height) return;
+  const burst=document.createElement('span');
+  burst.className='completion-burst';
+  burst.setAttribute('aria-hidden','true');
+  burst.style.left=rect.left+rect.width/2+'px';
+  burst.style.top=rect.top+rect.height/2+'px';
+  document.body.append(burst);
+  for (let i=0;i<12;i++) {
+    const particle=document.createElement('i');
+    burst.append(particle);
+    const angle=Math.PI*i/6, distance=i%2 ? 31 : 46;
+    particle.animate([
+      {transform:'scale(.4)',opacity:0},
+      {opacity:1,offset:.16},
+      {transform:`translate(${Math.cos(angle)*distance}px, ${Math.sin(angle)*distance-6}px) rotate(${i*34}deg)`,opacity:0}
+    ],{duration:480,easing:'cubic-bezier(.12,.52,.36,1)'});
+  }
+  Promise.allSettled(burst.getAnimations({subtree:true}).map(a=>a.finished)).then(()=>burst.remove());
+}
+function toggleItem(item) {
+  item.done=!item.done;
+  activity(item.done?'完成待办「{title}」':'重新打开待办「{title}」',activeTask(),{title:item.text});
+  markChanged();
+}
+function showItemChange(button,node,item,keyboard) {
+  if (keyboard) button?.focus({preventScroll:true});
+  if (!item.done || reduceMotion.matches) return;
+  button?.animate([{scale:.8},{scale:1.16},{scale:1}], {duration:210});
+  if (node.items.every(i=>i.done)) celebrate(button);
 }
 function selectNode(id) {
   if (id !== selected && inspectorMode === 'node') closeInspector();
@@ -349,8 +385,11 @@ function setView(mode) {
   if (mode === view) return;
   canvas.minimap.endDrag();
   view = mode;
-  $('#canvas-view').classList.toggle('active', mode === 'canvas');
-  $('#list-view').classList.toggle('active', mode === 'list');
+  for (const name of ['canvas','list']) {
+    const button = $('#'+name+'-view');
+    button.classList.toggle('active', name === mode);
+    button.setAttribute('aria-pressed', String(name === mode));
+  }
   $('#list-surface').classList.toggle('hidden', mode !== 'list');
   $('#canvas').classList.toggle('hidden', mode !== 'canvas');
   $('.zoom-toolbar').classList.toggle('hidden', mode !== 'canvas');
@@ -455,7 +494,9 @@ function renderInspector() {
   const contentLimitHint='<p class="editor-hint" id="node-content-limit" role="status" aria-live="polite"></p><button class="subtle-button hidden" id="download-content-draft">'+icon('download')+(esc(t("下载完整正文")) + "</button>");
   let editor = ("<label class=\"field\"><span>" + esc(t("卡片标题")) + "</span><input id=\"node-title-input\" value=\"") + esc(node.title) + '" maxlength="300"></label>';
   if (node.type === 'markdown') {
-    editor += '<div class="editor-tabs"><button data-editor-tab="edit" class="' + (editorTab === 'edit' ? 'active' : '') + ("\">" + esc(t("编辑")) + "</button><button data-editor-tab=\"preview\" class=\"") + (editorTab === 'preview' ? 'active' : '') + ("\">" + esc(t("预览")) + "</button></div>") +
+    const tabs = [['edit','编辑'],['preview','预览']].map(([id,label])=>
+      `<button data-editor-tab="${id}" aria-pressed="${editorTab===id}" class="${editorTab===id?'active':''}">${esc(t(label))}</button>`);
+    editor += '<div class="editor-tabs">'+tabs.join('')+'</div>' +
       (editorTab === 'edit' ? ("<textarea id=\"node-content-input\" class=\"editor-textarea\" spellcheck=\"false\" aria-describedby=\"node-content-limit\" placeholder=\"" + esc(t("写下你的文档，支持 Markdown…")) + "\">") + esc(node.content) + ("</textarea><p class=\"editor-hint\">" + esc(t("支持标题、表格、列表、粗体、引用、代码块和链接。")) + "<br>" + esc(t("文档会同步保存为本地 .md 文件。")) + "</p>") : '<div class="editor-preview markdown">' + markdown(node.content || t("*还没有内容*")) + '</div>') + contentLimitHint +
       '<button class="subtle-button" id="download-md">' + icon('download') + (esc(t("下载 Markdown")) + "</button>");
   } else if (node.type === 'todo') {
@@ -500,7 +541,10 @@ function addNode(type, position, overrides = {}, open = true) {
   if (type === 'todo') node.items = [{id:uid(),text:t("写下第一步行动"),done:false}];
   if (type === 'note') { node.color ??= 'yellow'; node.width = 270; }
   task.nodes.push(node); activity('添加卡片「{title}」',task,{title:node.title}); markChanged();
-  selected = node.id; renderWorkspace(); if (open) openEditor(node.id);
+  selected = node.id; renderWorkspace();
+  if (view === 'list') revealSelection();
+  if (open) openEditor(node.id);
+  if (!$('#modal').open && type !== 'diagram') animateIn(currentCard());
   return node;
 }
 function deleteNode(id) {
@@ -510,7 +554,10 @@ function deleteNode(id) {
   task.nodes.splice(index,1); task.edges = task.edges.filter(e => e.source !== id && e.target !== id);
   if (selected === id) { selected = null; closeInspector(); }
   cancelConnection(); activity('移除卡片「{title}」',task,{title:node.title}); markChanged(); renderWorkspace();
-  toast(t("卡片已移除"), {action:() => { restoreCard(task,index,node,edges); activity('恢复卡片「{title}」',task,{title:node.title}); markChanged(); renderWorkspace(); }});
+  toast(t("卡片已移除"), {action:() => {
+    restoreCard(task,index,node,edges); activity('恢复卡片「{title}」',task,{title:node.title}); markChanged(); renderWorkspace();
+    if (task === activeTask()) animateIn($(view === 'list' ? '#list-surface' : '#nodes').querySelector('[data-id="'+id+'"]'));
+  }});
 }
 function startConnection(id, dragging = false) {
   canvas.cancelConnectionDrag();
@@ -529,7 +576,12 @@ function finishConnection(target, source = connecting) {
   if (task.edges.some(e => e.source === source && e.target === target)) { toast(t("这两张卡片已经有关联")); cancelConnection(); return; }
   task.edges.push({id:uid(),source,target,label:''}); activity('建立卡片关联'); cancelConnection(); markChanged(); canvas.renderEdges(); toast(t("关联已建立 · 点击连线可以编辑"));
 }
-function closePopover() { $('#popover').classList.add('hidden'); }
+let menuTrigger;
+function closePopover(returnFocus = false) {
+  $('#popover').classList.add('hidden');
+  if (returnFocus) menuTrigger?.focus({preventScroll:true});
+  menuTrigger = null;
+}
 function popover(anchor, entries) {
   const el = $('#popover'); el.innerHTML = '';
   entries.forEach(entry => {
@@ -539,9 +591,12 @@ function popover(anchor, entries) {
     button.innerHTML = icon(entry.icon || 'circle') + '<span>' + esc(entry.label) + '</span>';
     button.onclick = () => { closePopover(); entry.action(); }; el.append(button);
   });
+  menuTrigger = anchor;
   const rect = anchor.getBoundingClientRect(); el.classList.remove('hidden');
+  el.scrollTop = 0;
   el.style.left = Math.max(8, Math.min(innerWidth - el.offsetWidth - 9, rect.right - el.offsetWidth)) + 'px';
   el.style.top = (rect.bottom + el.offsetHeight + 8 > innerHeight ? Math.max(8, rect.top - el.offsetHeight - 7) : rect.bottom + 6) + 'px';
+  if (anchor.matches(':focus-visible')) el.querySelector('button')?.focus({preventScroll:true});
 }
 function taskMenu(anchor = $('#task-menu')) {
   const task = activeTask(); if (!task) return;
@@ -557,18 +612,58 @@ function taskMenu(anchor = $('#task-menu')) {
 function setTaskStatus(status) {
   const task = activeTask(); if (!task) return;
   task.status = status; activity('任务状态改为{status}',task,{status}); markChanged(); renderWorkspace();
+  if (status === 'done') celebrate($('#task-status'));
   toast(status === 'archived' ? t("已归档 · 可以在左下角恢复") : t('任务已设为{status}',{status:STATUS[status]}));
 }
 function editCardStyle(node) {
   const names={default:'默认',outline:'描边',accent:'侧边色条',soft:'柔和底色'};
-  const options=CARD_LOOKS.map(look=>`<option value="${look}">${esc(t(names[look]))}</option>`).join('');
-  showModal(t('卡片外观'),`<form id="card-look-form"><label class="field">${t('卡片样式')}<select name="look">${options}</select></label>
-    <label class="field">${t('强调色')}<input name="accent" type="color"></label></form>`,
-    `<button class="secondary" data-close-modal>${t('取消')}</button><button class="primary" form="card-look-form">${t('保存')}</button>`);
+  const palette=['#7367df','#3879d2','#158579','#65a042','#d98c26','#dd6450','#c05291'];
+  const [type,glyph]=cardType(node);
+  const options=CARD_LOOKS.map(look=>`<label class="look-option">
+    <input type="radio" name="look" value="${look}">
+    <span class="look-thumbnail" aria-hidden="true"></span>${esc(t(names[look]))}</label>`).join('');
+  const swatches=palette.map(color=>`<button type="button" data-accent="${color}" style="--swatch:${color}"
+    aria-label="${color}" title="${color}">${icon('check')}</button>`).join('');
+  showModal(t('卡片外观'),`<form id="card-look-form">
+    <div class="look-preview" aria-hidden="true">
+      <article inert><div class="node-header"><span class="node-type-icon">${icon(glyph)}</span>
+        <span class="node-title">${esc(node.title || type)}</span></div><div class="look-lines"></div></article>
+    </div>
+    <fieldset><legend>${esc(t('卡片样式'))}</legend><div class="look-options">${options}</div></fieldset>
+    <fieldset><legend>${esc(t('强调色'))}</legend>
+      <div class="look-palette">${swatches}
+        <label title="${esc(t('自定义强调色'))}"><input name="accent" type="color" aria-label="${esc(t('自定义强调色'))}"><output></output></label>
+      </div>
+      <small>${esc(t('选择颜色后会自动使用侧边色条'))}</small>
+    </fieldset></form>`,
+    `<button class="secondary" data-close-modal>${t('取消')}</button><button class="primary" form="card-look-form">${t('保存')}</button>`,
+    {className:'card-look-dialog'});
   const form=$('#card-look-form'),{look,accent}=form.elements;
-  look.value=node.cardStyle?.look||'default';accent.value=node.cardStyle?.accent||'#7367df';
-  const sync=()=>{accent.disabled=look.value==='default';};
-  look.onchange=sync;sync();
+  const sample=form.querySelector('article');
+  look.value=node.cardStyle?.look||'default';accent.value=node.cardStyle?.accent||palette[0];
+  function preview() {
+    form.style.setProperty('--card-accent',accent.value);
+    sample.className='node node-'+node.type+' card-look-'+look.value;
+    if (node.type==='note') sample.classList.add(['blue','green','pink'].includes(node.color) ? node.color : 'yellow');
+    if (node.localFolder) sample.classList.add('node-folder');
+    form.querySelector('output').value=accent.value.toUpperCase();
+    for (const swatch of form.querySelectorAll('[data-accent]'))
+      swatch.setAttribute('aria-pressed',String(look.value!=='default' && swatch.dataset.accent===accent.value));
+    form.querySelector('small').style.visibility=look.value==='default'?'visible':'hidden';
+  }
+  function setAccent(color) {
+    accent.value=color;
+    if (look.value==='default') look.value='accent';
+    preview();
+  }
+  form.oninput=event=>event.target===accent ? setAccent(accent.value) : preview();
+  form.onclick=event=>{
+    const swatch=event.target.closest('[data-accent]');
+    if (swatch) setAccent(swatch.dataset.accent);
+  };
+  preview();
+  form.querySelector('input:checked').focus({preventScroll:true});
+  $('#modal').addEventListener('close',()=>form.remove(),{once:true});
   form.onsubmit=event=>{
     event.preventDefault();
     if(look.value==='default')delete node.cardStyle;
@@ -915,7 +1010,7 @@ $('#toggle-task-details').onclick = () => {
 };
 $('#help-button').onclick = help;
 $('#history-button').onclick = showHistory;
-$('#empty-add').onclick = () => addNode('todo');
+$$('[data-quick-card]').forEach(button=>button.onclick=()=>addNode(button.dataset.quickCard));
 $('#workspace-menu').onclick = () => popover($('#workspace-menu'),[
   {caption:t("本地工作空间")},{label:t("连接 AI · 本地 MCP"),icon:'bolt',action:connectAI},{label:t("打开数据文件夹"),icon:'folder',action:openFolder},{label:t("导出完整备份"),icon:'download',action:exportBackup},null,{label:t("使用帮助"),icon:'help',action:help}
 ]);
@@ -955,25 +1050,43 @@ document.addEventListener('click',event=>{
   if (find('[data-toggle]') && card) {
     const node=activeTask().nodes.find(n=>n.id===card.dataset.id), item=node.items.find(i=>i.id===find('[data-toggle]').dataset.toggle);
     const previous = card.querySelector('.progress-fill').style.width;
-    item.done=!item.done;activity(item.done?'完成待办「{title}」':'重新打开待办「{title}」',activeTask(),{title:item.text});markChanged();refreshNode(node.id);
+    toggleItem(item);refreshNode(node.id);
     const surface = view === 'list' ? $('#list-surface') : $('#nodes');
     const updated = surface.querySelector('[data-id="'+node.id+'"]');
     const checkbox = updated.querySelector('[data-toggle="'+item.id+'"]');
-    if (!event.detail) checkbox?.focus({preventScroll:true});
-    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    showItemChange(checkbox,node,item,!event.detail);
+    if (!reduceMotion.matches) {
       const progress = updated.querySelector('.progress-fill');
       progress.animate([{width:previous},{width:progress.style.width}], {duration:220,easing:'ease-out'});
-      if (item.done) checkbox?.animate([{scale:.8},{scale:1.16},{scale:1}], {duration:210});
     }
     if(inspectorMode==='node' && selected===node.id)renderInspector();return;
   }
   if (find('#close-inspector')) return closeInspector();
   if (find('#delete-node')) return deleteNode(selected);
   if (find('#connect-from-editor')) return startConnection(selected);
-  if (find('[data-editor-tab]')) {editorTab=find('[data-editor-tab]').dataset.editorTab;renderInspector();return;}
+  if (find('[data-editor-tab]')) {
+    const next=find('[data-editor-tab]').dataset.editorTab;
+    if (next===editorTab) return;
+    const tabs=$('.editor-tabs');
+    editorTab=next;renderInspector();
+    $('.editor-tabs').replaceWith(tabs);
+    for (const button of tabs.children) {
+      const on=button.dataset.editorTab===next;
+      button.classList.toggle('active',on);
+      button.setAttribute('aria-pressed',String(on));
+      if (on) button.focus({preventScroll:true});
+    }
+    animateIn($('.editor-preview, .editor-textarea'));
+    return;
+  }
   if (find('#inspector [data-color]')) {activeNode().color=find('[data-color]').dataset.color;markChanged();refreshNode();renderInspector();return;}
   if (find('[data-editor-toggle]')) {
-    const item=activeNode().items.find(i=>i.id===find('[data-editor-toggle]').dataset.editorToggle);item.done=!item.done;markChanged();refreshNode();renderInspector();return;
+    const node=activeNode(),item=node.items.find(i=>i.id===find('[data-editor-toggle]').dataset.editorToggle);
+    const scroll=$('.inspector-main').scrollTop;
+    toggleItem(item);refreshNode();renderInspector();
+    $('.inspector-main').scrollTop=scroll;
+    showItemChange($('[data-editor-toggle="'+item.id+'"]'),node,item,!event.detail);
+    return;
   }
   if (find('[data-remove-item]')) {const node=activeNode();node.items=node.items.filter(i=>i.id!==find('[data-remove-item]').dataset.removeItem);markChanged();refreshNode();renderInspector();return;}
   if (find('#add-todo-item')) {activeNode().items.push({id:uid(),text:'',done:false});markChanged();refreshNode();renderInspector();$$('[data-item-input]').at(-1)?.focus();return;}
@@ -1034,6 +1147,7 @@ document.addEventListener('keydown',event=>{
   const editing=event.target.closest('input,textarea,select,[contenteditable="true"]');
   if((event.ctrlKey||event.metaKey)&&event.key.toLowerCase()==='s'){event.preventDefault();flushSave().then(()=>toast(t("已保存到本机"))).catch(()=>{});return;}
   if(event.target.closest('dialog'))return;
+  if(event.key==='Escape' && !$('#popover').classList.contains('hidden')){closePopover(true);return;}
   if(event.key==='Escape' && $('#sidebar').classList.contains('open')){closeDrawer();$('#mobile-menu').focus();return;}
   if(event.key==='Escape'){cancelConnection();closePopover();if(!$('#modal').open)closeInspector();selectNode(null);return;}
   if((event.key==='Enter' || event.key===' ') && event.target.matches('[data-connect]')){event.preventDefault();startConnection(event.target.dataset.connect);return;}

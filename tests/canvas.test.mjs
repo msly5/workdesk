@@ -296,3 +296,97 @@ test('捏合或 Command 滚轮围绕光标缩放，达到缩放边界也不漂�
     assert.deepEqual(view, before);
   }
 });
+
+function motionFixture(t) {
+  const f = fixture(t);
+  f.windowEl.matchMedia = () => ({matches:true});
+  const frames = new Map();
+  const originals = {requestAnimationFrame:globalThis.requestAnimationFrame, cancelAnimationFrame:globalThis.cancelAnimationFrame};
+  let id = 0;
+  globalThis.requestAnimationFrame = fn => { frames.set(++id,fn); return id; };
+  globalThis.cancelAnimationFrame = key => frames.delete(key);
+  t.after(() => {
+    for (const [key,value] of Object.entries(originals)) {
+      if (value === undefined) delete globalThis[key]; else globalThis[key] = value;
+    }
+  });
+  f.frame = ms => {
+    const callbacks = [...frames.values()];
+    frames.clear();
+    for (const callback of callbacks) callback(performance.now() + ms);
+  };
+  return f;
+}
+
+test('连续缩放累计目标，不保存中间帧，滚轮从当前显示位置立即接管',t=>{
+  const f = motionFixture(t);
+  f.canvas.zoom(1.2);
+  f.canvas.zoom(1.2);
+  assert.equal(f.task.viewport.zoom,1.44);
+  assert.equal(f.canvas.displayView.zoom,1);
+  f.frame(70);
+  const {x,y,zoom} = f.canvas.displayView;
+  assert.ok(zoom>1 && zoom<1.44);
+  assert.equal(f.changes(),2);
+  assert.equal(f.task.viewport.zoom,1.44);
+  f.canvas.wheel(f.event({deltaX:10,deltaY:22}));
+  f.frame(500);
+  assert.deepEqual(f.task.viewport,{x:x-10,y:y-22,zoom});
+  assert.equal(f.canvas.displayView,f.task.viewport);
+});
+
+test('适配画布首次加载和低动效直接定位，普通定位播放完毕后仅保存一次',t=>{
+  const f = motionFixture(t);
+  f.canvas.fit(f.task.nodes,false);
+  assert.equal(f.canvas.displayView,f.task.viewport);
+  assert.equal(f.changes(),0);
+  f.node.x += 450;
+  f.canvas.fit();
+  f.frame(45);
+  assert.notEqual(f.canvas.displayView.x,f.task.viewport.x);
+  f.frame(280);
+  assert.equal(f.canvas.displayView,f.task.viewport);
+  assert.equal(f.changes(),1);
+  f.windowEl.matchMedia = () => ({matches:false});
+  f.canvas.zoom(1.2);
+  assert.equal(f.canvas.displayView,f.task.viewport);
+});
+
+test('拖卡靠近同排时显示辅助线，松开不吸附也不残留',t=>{
+  const f = fixture(t);
+  f.addTarget();
+  f.canvas.renderEdges = Canvas.prototype.renderEdges;
+  f.canvas.pointerDown(f.event());
+  f.canvas.pointerMove(f.event({clientY:199}));
+  assert.match(f.canvas.paths.innerHTML,/alignment-guide/);
+  assert.equal(f.node.y,299);
+  f.canvas.pointerUp(f.event({type:'pointerup'}));
+  assert.doesNotMatch(f.canvas.paths.innerHTML,/alignment-guide/);
+  assert.equal(f.node.y,299);
+});
+
+test('上下排布的卡片从外侧绕行，拖动预览与成线均可见',t=>{
+  const f = fixture(t);
+  const target = f.addTarget();
+  Object.assign(f.task.nodes[1],{x:100,y:580});
+  f.canvas.pointerDown(f.event({target:f.handle}));
+  f.setHit(target);
+  f.canvas.pointerMove(f.event({clientX:180,clientY:600}));
+  const exterior = /M 410 229 C 464 229, 464 609, 410 609/;
+  assert.match(f.canvas.connectionPreview(),exterior);
+  f.canvas.pointerUp(f.event({type:'pointerup',clientX:180,clientY:600}));
+  f.task.edges.push({source:'doc',target:'target',id:'edge',label:'Test'});
+  f.canvas.escape = value => value;
+  Canvas.prototype.renderEdges.call(f.canvas);
+  assert.match(f.canvas.paths.innerHTML,exterior);
+});
+
+test('手动适配视图时避开已展开的小地图',t=>{
+  const f = fixture(t);
+  f.canvas.minimap = {root:{offsetLeft:598,offsetTop:12,offsetWidth:182,offsetHeight:136}, endDrag(){}};
+  f.node.width=720;
+  f.nodeEl.offsetHeight=390;
+  f.canvas.fit();
+  const {x,y,zoom} = f.task.viewport;
+  assert.ok(x+(f.node.x+f.node.width)*zoom <= 598 || y+f.node.y*zoom >= 148);
+});

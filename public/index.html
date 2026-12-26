@@ -46,7 +46,7 @@
     <section class="task-header" id="task-header">
       <div class="task-heading"><div class="title-block"><div class="title-row"><h1 id="task-title"><span data-i18n="正在打开工作空间">Opening your workspace</span></h1><button id="task-status" class="status-pill"><span></span><span data-i18n="进行中">In progress</span></button></div><div class="task-eyebrow"><span id="task-tag"><span data-i18n="工作区">Workspace</span></span><span class="eyebrow-dot">·</span><span id="card-count"><span data-i18n="0 张卡片">0 cards</span></span></div></div><div class="task-heading-actions"><button class="details-toggle" id="toggle-task-details" aria-expanded="false" aria-controls="task-goal" title="Show task details" data-i18n-title="展开任务说明"><span data-icon="chevron"></span><span data-i18n="说明">Details</span></button><button class="subtle-button" id="edit-task"><span data-icon="edit"></span><span data-i18n="编辑任务">Edit task</span></button><button class="icon-button" id="task-menu" aria-label="Task menu" data-i18n-aria-label="任务菜单"><span data-icon="more"></span></button></div></div>
       <p id="task-goal" class="task-goal hidden"></p>
-      <div class="workbar"><button class="next-action" id="next-action"><span class="next-action-icon" data-icon="bolt"></span><span class="next-action-label" data-i18n="下一步">Next step</span><span id="next-action-text"><span data-i18n="写下一个可以开始的小行动">Write down one small next step</span></span><span class="next-action-edit" data-icon="edit"></span></button><div class="view-toggle" role="group" aria-label="Switch view" data-i18n-aria-label="切换视图"><button class="active" id="canvas-view"><span data-icon="grid"></span><span data-i18n="画布">Canvas</span></button><button id="list-view"><span data-icon="list"></span><span data-i18n="列表">List</span></button></div></div>
+      <div class="workbar"><button class="next-action" id="next-action"><span class="next-action-icon" data-icon="bolt"></span><span class="next-action-label" data-i18n="下一步">Next step</span><span id="next-action-text"><span data-i18n="写下一个可以开始的小行动">Write down one small next step</span></span><span class="next-action-edit" data-icon="edit"></span></button><div class="view-toggle" role="group" aria-label="Switch view" data-i18n-aria-label="切换视图"><button class="active" id="canvas-view" aria-pressed="true"><span data-icon="grid"></span><span data-i18n="画布">Canvas</span></button><button id="list-view" aria-pressed="false"><span data-icon="list"></span><span data-i18n="列表">List</span></button></div></div>
     </section>
     <section class="workspace" id="workspace" aria-label="Task canvas" data-i18n-aria-label="任务画布">
       <div class="canvas" id="canvas"><div id="canvas-world" class="canvas-world"><svg id="edges" class="edges" xmlns="http://www.w3.org/2000/svg"><defs><marker id="edge-arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L7 3.5L0 7" fill="none" stroke="#b0b4c8" stroke-width="1.1"/></marker></defs><g id="edge-paths"></g></svg><div id="nodes"></div></div></div>
@@ -54,7 +54,19 @@
         <div class="minimap-heading"><span data-i18n="小地图">Minimap</span><button id="toggle-minimap" aria-label="Collapse minimap" data-i18n-aria-label="收起小地图" title="Collapse minimap" data-i18n-title="收起小地图" aria-expanded="true" aria-controls="minimap-surface">−</button></div>
         <svg id="minimap-surface" class="minimap-surface" xmlns="http://www.w3.org/2000/svg" tabindex="0" role="group" aria-label="Click to navigate, drag the viewport to pan, or use the arrow keys" data-i18n-aria-label="点击跳转，拖动视口框或使用方向键移动画布"></svg>
       </section>
-      <div class="empty-state hidden" id="empty-state"><div class="empty-icon"><span data-icon="layers"></span></div><h2 data-i18n="一张空白桌面，一个新的开始">A clear desk. A fresh start.</h2><p data-i18n="放下一个待办、一段想法，或者直接拖入文件。">Add a task, capture an idea, or drop a file here.</p><button class="primary" id="empty-add"><span data-icon="plus"></span><span data-i18n="添加第一张卡片">Add your first card</span></button><small data-i18n="截图也可以直接粘贴到这里">You can paste screenshots here, too</small></div>
+      <div class="empty-state hidden" id="empty-state">
+        <div class="empty-deck" aria-hidden="true">
+          <span data-icon="note"></span><span data-icon="todo"></span><span data-icon="markdown"></span>
+        </div>
+        <h2 data-i18n="一张空白桌面，一个新的开始">A clear desk. A fresh start.</h2>
+        <p data-i18n="放下一个待办、一段想法，或者直接拖入文件。">Add a task, capture an idea, or drop a file here.</p>
+        <div class="empty-actions">
+          <button class="primary" id="empty-add" data-quick-card="todo"><span data-icon="todo"></span><span data-i18n="待办">To-do</span></button>
+          <button class="secondary" data-quick-card="markdown"><span data-icon="markdown"></span><span data-i18n="文档">Document</span></button>
+          <button class="secondary" data-quick-card="diagram"><span data-icon="diagram"></span><span data-i18n="绘图">Diagram</span></button>
+        </div>
+        <small data-i18n="截图也可以直接粘贴到这里">You can paste screenshots here, too</small>
+      </div>
       <div class="list-surface hidden" id="list-surface"></div>
       <div class="canvas-hint" id="canvas-hint"><span data-i18n="拖动空白处平移">Drag empty space to pan</span><span>·</span><span data-i18n="双击卡片编辑">Double-click a card to edit</span><span>·</span><span data-i18n="Ctrl + 滚轮缩放">Ctrl + scroll to zoom</span></div>
       <div class="floating-tools" id="floating-tools">
@@ -80,7 +92,24 @@
         <h1 id="settings-title" tabindex="-1" data-i18n="设置">Settings</h1>
         <p class="settings-intro" data-i18n="让工作台更适合你的习惯。">Make Workdesk feel like your own.</p>
         <div class="settings-card">
-          <div class="settings-row"><div><h2 data-i18n="外观">Appearance</h2><p data-i18n="选择浅色、深色，或跟随系统外观。">Choose light, dark, or follow your system.</p></div><div class="language-picker theme-picker"><label for="theme-select" data-i18n="外观">Appearance</label><select id="theme-select" aria-label="Interface appearance" data-i18n-aria-label="界面外观"><option value="system" data-i18n="跟随系统">System</option><option value="light" data-i18n="浅色">Light</option><option value="dark" data-i18n="深色">Dark</option></select></div></div>
+          <div class="settings-row appearance-row">
+            <div><h2 id="theme-heading" data-i18n="外观">Appearance</h2><p data-i18n="选择浅色、深色，或跟随系统外观。">Choose light, dark, or follow your system.</p></div>
+            <div class="language-picker theme-picker"><label for="theme-select" data-i18n="外观">Appearance</label><select id="theme-select" aria-label="Interface appearance" data-i18n-aria-label="界面外观"><option value="system" data-i18n="跟随系统">System</option><option value="light" data-i18n="浅色">Light</option><option value="dark" data-i18n="深色">Dark</option></select></div>
+            <div class="theme-choices" role="radiogroup" aria-labelledby="theme-heading" hidden>
+              <label>
+                <span class="theme-preview" aria-hidden="true"><span></span><span class="preview-dark"></span></span>
+                <input type="radio" name="theme" value="system"><span data-i18n="跟随系统">System</span>
+              </label>
+              <label>
+                <span class="theme-preview" aria-hidden="true"><span></span></span>
+                <input type="radio" name="theme" value="light"><span data-i18n="浅色">Light</span>
+              </label>
+              <label>
+                <span class="theme-preview" aria-hidden="true"><span class="preview-dark"></span></span>
+                <input type="radio" name="theme" value="dark"><span data-i18n="深色">Dark</span>
+              </label>
+            </div>
+          </div>
           <div class="settings-row"><div><h2 data-i18n="语言">Language</h2><p data-i18n="切换所有界面文字；你写下的内容保持原样。">Change the interface language. Your own content stays as written.</p></div><div class="language-picker"><label for="language-select" data-i18n="语言">Language</label><select id="language-select" aria-label="Interface language" data-i18n-aria-label="界面语言"><option value="en" data-i18n="英语">English</option><option value="zh-CN" data-i18n="简体中文">Simplified Chinese</option></select></div></div>
         </div>
         <p class="settings-note" data-i18n="这些偏好保存在当前浏览器中。">These preferences are saved in this browser.</p>

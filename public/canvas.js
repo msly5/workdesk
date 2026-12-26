@@ -2,6 +2,25 @@ import {t,formatNumber} from './i18n.js';
 
 const INTERACTIVE = 'button,a,input,textarea,select,[contenteditable]:not([contenteditable="false"]),.edge-group';
 
+// Committed links and the live preview must land on the same side of a card.
+export function connectionRoute(source, target, point) {
+  const y1 = source.y + 29, y2 = target ? target.y + 29 : point.y;
+  const sourceRight = source.x + source.width;
+  if (target && target.x < sourceRight + 14 && target.x + target.width > source.x - 14) {
+    // Stacked cards need an exterior bend to keep the link clickable.
+    const targetRight = target.x + target.width;
+    const outer = Math.max(sourceRight, targetRight) + 54;
+    const d = `M ${sourceRight} ${y1} C ${outer} ${y1}, ${outer} ${y2}, ${targetRight} ${y2}`;
+    return {d, x:(sourceRight + 6 * outer + targetRight) / 8, y:(y1 + y2) / 2, width:72};
+  }
+  const right = !target || target.x > source.x;
+  const x1 = right ? sourceRight : source.x;
+  const x2 = target ? target.x + (right ? 0 : target.width) : point.x;
+  const curve = Math.max(12, Math.abs(x2 - x1) * .48) * (x2 >= x1 ? 1 : -1);
+  const d = `M ${x1} ${y1} C ${x1 + curve} ${y1}, ${x2 - curve} ${y2}, ${x2} ${y2}`;
+  return {d, x:(x1 + x2) / 2, y:(y1 + y2) / 2 - 14, width:Math.min(160, Math.abs(x2 - x1) - 6)};
+}
+
 export class Canvas {
   get interacting() { return !!this.drag || !!this.minimap?.drag; }
   constructor(options) {
@@ -35,6 +54,7 @@ export class Canvas {
     new ResizeObserver(() => this.renderEdges()).observe(this.nodesEl);
   }
   render() {
+    this.interrupt(false);
     this.minimap?.endDrag();
     if (this.drag) this.pointerUp({ pointerId: this.drag.pointerId });
     const task = this.getTask();
@@ -55,12 +75,59 @@ export class Canvas {
     requestAnimationFrame(() => this.renderEdges());
   }
   select(id) {
+    const changed = this.selected !== id;
     this.selected = id;
     this.nodesEl.querySelectorAll('.node').forEach(el => el.classList.toggle('selected', el.dataset.id === id));
-    this.minimap?.update();
+    if (changed) this.renderEdges();
+    else this.minimap?.update();
+  }
+  get displayView() {
+    const task = this.getTask();
+    return this.motion && this.motion.task === task ? this.motion.view : task?.viewport;
+  }
+  interrupt(keepPosition = true) {
+    const motion = this.motion;
+    if (!motion) return;
+    cancelAnimationFrame(motion.frame);
+    this.motion = null;
+    if (keepPosition && motion.task === this.getTask()) {
+      motion.task.viewport = motion.view;
+      this.onChange(false);
+    }
+  }
+  moveTo(target, {animate = true, save = true} = {}) {
+    const task = this.getTask();
+    const start = this.displayView;
+    this.interrupt(false);
+    // Persist the destination once. Intermediate frames are presentation only.
+    task.viewport = target;
+    if (save) this.onChange(false);
+    if (!animate || !window.matchMedia?.('(prefers-reduced-motion: no-preference)').matches ||
+        (start.x === target.x && start.y === target.y && start.zoom === target.zoom)) {
+      this.updateTransform();
+      return;
+    }
+    const motion = this.motion = {task, view:start};
+    const began = performance.now();
+    const tick = now => {
+      if (this.motion !== motion) return;
+      if (this.getTask() !== task) { this.motion = null; return; }
+      const elapsed = Math.max(0, (now - began) / 210);
+      if (elapsed < 1) {
+        const ease = 1 - (1 - elapsed) ** 3;
+        motion.view = {
+          x:start.x + (target.x - start.x) * ease,
+          y:start.y + (target.y - start.y) * ease,
+          zoom:start.zoom + (target.zoom - start.zoom) * ease,
+        };
+        motion.frame = requestAnimationFrame(tick);
+      } else this.motion = null;
+      this.updateTransform();
+    };
+    motion.frame = requestAnimationFrame(tick);
   }
   updateTransform() {
-    const view = this.getTask()?.viewport;
+    const view = this.displayView;
     if (!view) return;
     this.world.style.transform = 'translate(' + view.x + 'px,' + view.y + 'px) scale(' + view.zoom + ')';
     this.el.parentElement.style.backgroundPosition = view.x + 'px ' + view.y + 'px';
@@ -72,19 +139,47 @@ export class Canvas {
     this.minimap?.update();
     const task = this.getTask();
     if (!task) { this.paths.innerHTML = ''; return; }
+    const nodes = new Map(task.nodes.map(node => [node.id,node]));
     this.paths.innerHTML = task.edges.map(edge => {
-      const a = task.nodes.find(n => n.id === edge.source), b = task.nodes.find(n => n.id === edge.target);
+      const a = nodes.get(edge.source), b = nodes.get(edge.target);
       if (!a || !b) return '';
-      let x1, x2;
-      if (b.x >= a.x + a.width / 2) { x1 = a.x + a.width; x2 = b.x; }
-      else { x1 = a.x; x2 = b.x + b.width; }
-      const y1 = a.y + 29, y2 = b.y + 29;
-      const curve = Math.max(35, Math.abs(x2 - x1) * .48), direction = x2 >= x1 ? 1 : -1;
-      const d = 'M ' + x1 + ' ' + y1 + ' C ' + (x1 + curve * direction) + ' ' + y1 + ', ' + (x2 - curve * direction) + ' ' + y2 + ', ' + x2 + ' ' + y2;
+      const {d,x,y,width} = connectionRoute(a,b);
+      const related = this.selected === a.id || this.selected === b.id;
       const label = this.escape(edge.label || '');
-      const description=label || this.escape(t('点击编辑卡片关联'));
-      return '<g class="edge-group" data-edge="' + edge.id + '" aria-label="' + this.escape(t('卡片关联')) + '"><title>'+description+'</title><path class="edge-hit" d="' + d + '"/><path class="edge-path" d="' + d + '"/>' + (label ? '<text class="edge-label" x="' + ((x1 + x2) / 2) + '" y="' + ((y1 + y2) / 2 - 10) + '" text-anchor="middle">' + label + '</text>' : '') + '</g>';
-    }).join('') + this.connectionPreview();
+      const description = label || this.escape(t('点击编辑卡片关联'));
+      return `<g class="edge-group${related ? ' related' : ''}" data-edge="${this.escape(edge.id)}" aria-label="${this.escape(t('卡片关联'))}">
+        <title>${description}</title><path class="edge-hit" d="${d}"/><path class="edge-path" d="${d}"/>
+        ${label && width > 10 ? `<foreignObject x="${x - width / 2}" y="${y - 8}" width="${width}" height="16">
+          <div class="edge-label" title="${label}" xmlns="http://www.w3.org/1999/xhtml">${label}</div>
+        </foreignObject>` : ''}
+      </g>`;
+    }).join('') + this.connectionPreview() + this.alignmentGuides();
+  }
+  alignmentGuides() {
+    const drag = this.drag;
+    if (!drag?.node || !drag.moved) return '';
+    // Read heights once per gesture. Guides are visual only, never snap the pointer.
+    drag.heights ??= new Map([...this.nodesEl.querySelectorAll('.node')].map(el => [el.dataset.id,el.offsetHeight || 200]));
+    const height = n => drag.heights.get(n.id) || 200;
+    const a = drag.node;
+    const pad = 12 / drag.task.viewport.zoom;
+    let dx = 3 / drag.task.viewport.zoom, dy = dx, vertical = '', horizontal = '';
+    for (const b of drag.task.nodes) {
+      if (a === b) continue;
+      for (const fraction of [0, .5, 1]) {
+        const x = b.x + fraction * b.width, y = b.y + fraction * height(b);
+        const gapX = Math.abs(a.x + fraction * a.width - x), gapY = Math.abs(a.y + fraction * height(a) - y);
+        if (gapX < dx) {
+          dx = gapX;
+          vertical = `M ${x} ${Math.min(a.y,b.y) - pad} V ${Math.max(a.y + height(a),b.y + height(b)) + pad}`;
+        }
+        if (gapY < dy) {
+          dy = gapY;
+          horizontal = `M ${Math.min(a.x,b.x) - pad} ${y} H ${Math.max(a.x + a.width,b.x + b.width) + pad}`;
+        }
+      }
+    }
+    return vertical || horizontal ? `<path class="alignment-guide" d="${vertical} ${horizontal}"/>` : '';
   }
   connectionPreview() {
     const drag = this.drag;
@@ -92,11 +187,7 @@ export class Canvas {
     const source = drag.task.nodes.find(node => node.id === drag.source);
     if (!source) return '';
     const target = drag.task.nodes.find(node => node.id === drag.target);
-    const x1 = source.x + source.width, y1 = source.y + 29;
-    const x2 = target ? (target.x >= x1 ? target.x : target.x + target.width) : drag.point.x;
-    const y2 = target ? target.y + 29 : drag.point.y;
-    const curve = Math.max(35, Math.abs(x2 - x1) * .48);
-    return '<path class="edge-preview" d="M ' + x1 + ' ' + y1 + ' C ' + (x1 + curve) + ' ' + y1 + ', ' + (x2 - curve) + ' ' + y2 + ', ' + x2 + ' ' + y2 + '"/>';
+    return `<path class="edge-preview" d="${connectionRoute(source,target,drag.point).d}"/>`;
   }
   connectionTarget(event, drag) {
     const el = document.elementFromPoint(event.clientX, event.clientY)?.closest('.node');
@@ -109,6 +200,7 @@ export class Canvas {
   pointerDown(event) {
     if (this.interacting || (event.button !== 0 && event.button !== 1)) return;
     const task = this.getTask(); if (!task) return;
+    this.interrupt();
     const handle = event.button === 0 ? event.target.closest('[data-connect]') : null;
     if (handle && task.nodes.some(node => node.id === handle.dataset.connect)) {
       event.preventDefault();
@@ -140,11 +232,19 @@ export class Canvas {
     if (!this.drag.moved && Math.hypot(dx, dy) < 4) return;
     this.drag.moved = true;
     if (this.drag.kind === 'connection') {
-      if (!task.nodes.some(node => node.id === this.drag.source)) { this.cancelConnectionDrag(); return; }
+      const source = task.nodes.find(node => node.id === this.drag.source);
+      if (!source) { this.cancelConnectionDrag(); return; }
       this.drag.point = this.point(event.clientX,event.clientY);
-      this.drag.target = this.connectionTarget(event,this.drag);
-      this.nodesEl.querySelectorAll('.node').forEach(el => el.classList.toggle('connection-target',el.dataset.id === this.drag.target));
-      this.renderEdges();
+      const target = this.connectionTarget(event,this.drag);
+      if (this.drag.target !== target) {
+        this.drag.target = target;
+        this.nodesEl.querySelectorAll('.node').forEach(el => el.classList.toggle('connection-target',el.dataset.id === target));
+      }
+      const preview = this.paths.querySelector?.('.edge-preview');
+      if (preview) {
+        const destination = task.nodes.find(node => node.id === target);
+        preview.setAttribute('d', connectionRoute(source,destination,this.drag.point).d);
+      } else this.renderEdges();
       return;
     }
     if (this.drag.node) {
@@ -177,19 +277,23 @@ export class Canvas {
       if (event.type === 'pointerup' && drag.moved && this.getTask() === drag.task && drag.task.nodes.some(node => node.id === drag.source) && drag.target) this.onConnect(drag.source,drag.target);
       this.onConnectionEnd();
       this.renderEdges();
-    } else if (drag.moved) this.onChange(Boolean(drag.node));
+    } else if (drag.moved) {
+      if (drag.node) this.renderEdges();
+      this.onChange(Boolean(drag.node));
+    }
     setTimeout(() => { this.wasDragged = false; }, 0);
   }
   wheel(event) {
     if (!this.getTask()) return;
     event.preventDefault();
     if (this.interacting) return;
+    this.interrupt();
     // Trackpads report pixels; some mice report lines or pages.
     const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? this.el.clientHeight : 1;
     let dx = event.deltaX * unit, dy = event.deltaY * unit;
     if (event.ctrlKey || event.metaKey) {
       const rect = this.el.getBoundingClientRect();
-      this.zoom(Math.exp(-dy * .003), event.clientX - rect.left, event.clientY - rect.top);
+      this.zoom(Math.exp(-dy * .003), event.clientX - rect.left, event.clientY - rect.top, false);
     } else {
       if (event.shiftKey && !dx) { dx = dy; dy = 0; }
       const view = this.getTask().viewport;
@@ -197,20 +301,18 @@ export class Canvas {
       this.updateTransform(); this.onChange(false);
     }
   }
-  zoom(factor, cx = this.el.clientWidth / 2, cy = this.el.clientHeight / 2) {
-    if (this.minimap?.drag) return;
+  zoom(factor, cx = this.el.clientWidth / 2, cy = this.el.clientHeight / 2, animate = true) {
+    if (this.interacting) return;
     const view = this.getTask()?.viewport; if (!view) return;
     const zoom = Math.min(2, Math.max(.2, view.zoom * factor));
-    view.x = cx - (cx - view.x) * zoom / view.zoom;
-    view.y = cy - (cy - view.y) * zoom / view.zoom;
-    view.zoom = zoom;
-    this.updateTransform(); this.onChange(false);
+    this.moveTo({x:cx - (cx - view.x) * zoom / view.zoom, y:cy - (cy - view.y) * zoom / view.zoom, zoom}, {animate});
   }
   fit(nodes = this.getTask()?.nodes, save = true) {
     this.minimap?.endDrag();
     const task = this.getTask();
-    if (!task) return;
-    if (!nodes?.length) task.viewport = {x:0,y:0,zoom:1};
+    if (!task || this.drag) return;
+    let target;
+    if (!nodes?.length) target = {x:0,y:0,zoom:1};
     else {
       const heights = new Map([...this.nodesEl.querySelectorAll('.node')].map(el => [el.dataset.id, el.offsetHeight]));
       const left = Math.min(...nodes.map(n => n.x)), top = Math.min(...nodes.map(n => n.y));
@@ -220,17 +322,28 @@ export class Canvas {
       // Both toolbars float over the canvas and may occupy different rows.
       const tools = document.querySelector('#floating-tools'), zoomBar = document.querySelector('.zoom-toolbar');
       const available = Math.max(80, Math.min(tools?.offsetTop ?? h, zoomBar?.offsetTop ?? h) - 66);
-      const zoom = Math.max(.2, Math.min(1, (w - 40) / Math.max(1, width), available / Math.max(1, height)));
-      task.viewport = {x:(w - width * zoom) / 2 - left * zoom, y:52 + (available - height * zoom) / 2 - top * zoom, zoom};
+      const fitZoom = (widthPx,heightPx) => Math.max(.2, Math.min(1, (widthPx - 40) / Math.max(1, width), heightPx / Math.max(1, height)));
+      let areaWidth = w, areaHeight = available;
+      // On explicit fit, leave an expanded minimap clear. Choose the larger
+      // of the two usable rectangles to avoid needless zooming out.
+      const map = this.minimap?.root;
+      if (save && map?.offsetWidth && !this.minimap.collapsed) {
+        const beside = map.offsetLeft, below = Math.max(80,available - Math.max(0,map.offsetTop + map.offsetHeight - 40));
+        if (fitZoom(beside,available) > fitZoom(w,below)) areaWidth = beside;
+        else areaHeight = below;
+      }
+      const zoom = fitZoom(areaWidth,areaHeight);
+      target = {x:(areaWidth - width * zoom) / 2 - left * zoom, y:52 + available - areaHeight + (areaHeight - height * zoom) / 2 - top * zoom, zoom};
     }
-    this.updateTransform();
-    if (save) this.onChange(false);
+    this.moveTo(target, {animate:save, save});
   }
   point(clientX, clientY) {
+    this.interrupt();
     const rect = this.el.getBoundingClientRect(), view = this.getTask().viewport;
     return { x:Math.round((clientX - rect.left - view.x) / view.zoom), y:Math.round((clientY - rect.top - view.y) / view.zoom) };
   }
   newPosition() {
+    this.interrupt();
     const task = this.getTask(), view = task.viewport;
     const heights = new Map([...this.nodesEl.querySelectorAll('.node')].map(el => [el.dataset.id,el.offsetHeight]));
     const left = Math.round((35 - view.x) / view.zoom), top = Math.round((50 - view.y) / view.zoom);

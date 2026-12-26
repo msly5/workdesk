@@ -4,6 +4,7 @@
   const valid = value => ['system', 'light', 'dark'].includes(value);
   const media = window.matchMedia('(prefers-color-scheme: dark)');
   let preference = 'system';
+  let choices = [];
   try {
     const stored = localStorage.getItem(key);
     if (valid(stored)) preference = stored;
@@ -17,6 +18,15 @@
     document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme === 'dark' ? '#191c24' : '#7367df');
     const control = document.querySelector('#theme-select');
     if (control) control.value = preference;
+    for (const choice of choices) choice.checked = choice.value === preference;
+  }
+
+  function choose(event) {
+    const next = event.currentTarget.value;
+    if (!valid(next)) return;
+    preference = next;
+    try { localStorage.setItem(key, preference); } catch { /* Keep the session preference. */ }
+    apply();
   }
 
   apply();
@@ -27,13 +37,13 @@
     apply();
   });
   document.addEventListener('DOMContentLoaded', () => {
+    document.querySelector('#theme-select')?.addEventListener('change', choose);
+    const group = document.querySelector('.theme-choices');
+    if (group) {
+      choices = group.querySelectorAll('input');
+      for (const choice of choices) choice.addEventListener('change', choose);
+      group.hidden = false;
+    }
     apply();
-    document.querySelector('#theme-select')?.addEventListener('change', event => {
-      const next = event.currentTarget.value;
-      if (!valid(next)) return;
-      preference = next;
-      try { localStorage.setItem(key, preference); } catch { /* Keep the session preference. */ }
-      apply();
-    });
   }, { once: true });
 })();
